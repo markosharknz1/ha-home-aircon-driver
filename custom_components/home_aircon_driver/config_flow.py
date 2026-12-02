@@ -22,10 +22,13 @@ from homeassistant.util import slugify
 from .const import (
     CONF_CLIMATES,
     CONF_BLIND_RUN,
+    CONF_SHOULDER_MODE,
+    CONF_SHOULDER_MONTHS,
     CONF_SUMMER_MODE,
     CONF_SUMMER_MONTHS,
     CONF_WINTER_MODE,
     CONF_WINTER_MONTHS,
+    DEFAULT_SHOULDER_MONTHS,
     DEFAULT_SUMMER_MONTHS,
     DEFAULT_WINTER_MONTHS,
     CONF_COOLERS,
@@ -168,7 +171,10 @@ def _programs_schema(d: dict) -> vol.Schema:
     return vol.Schema(fields)
 
 
-SEASON_KEYS = {CONF_SUMMER_MONTHS, CONF_WINTER_MONTHS, CONF_SUMMER_MODE, CONF_WINTER_MODE}
+SEASON_KEYS = {
+    CONF_SUMMER_MONTHS, CONF_WINTER_MONTHS, CONF_SHOULDER_MONTHS,
+    CONF_SUMMER_MODE, CONF_WINTER_MODE, CONF_SHOULDER_MODE,
+}
 
 
 def _seasons_schema(d: dict) -> vol.Schema:
@@ -183,6 +189,8 @@ def _seasons_schema(d: dict) -> vol.Schema:
             vol.Required(CONF_SUMMER_MODE, default=d.get(CONF_SUMMER_MODE, "cool")): mode_sel,
             vol.Required(CONF_WINTER_MONTHS, default=d.get(CONF_WINTER_MONTHS, DEFAULT_WINTER_MONTHS)): month_sel,
             vol.Required(CONF_WINTER_MODE, default=d.get(CONF_WINTER_MODE, "heat")): mode_sel,
+            vol.Required(CONF_SHOULDER_MONTHS, default=d.get(CONF_SHOULDER_MONTHS, DEFAULT_SHOULDER_MONTHS)): month_sel,
+            vol.Required(CONF_SHOULDER_MODE, default=d.get(CONF_SHOULDER_MODE, "auto")): mode_sel,
         }
     )
 

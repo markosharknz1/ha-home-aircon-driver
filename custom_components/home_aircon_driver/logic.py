@@ -258,11 +258,18 @@ def months_from_options(raw) -> list[int]:
     return sorted(set(out))
 
 
-def pick_season(summer_months: list[int], winter_months: list[int], month: int) -> str | None:
-    """"summer", "winter", or None (shoulder months: the zone uses its own settings).
-    If a month is in both lists, summer wins."""
+def pick_season(
+    summer_months: list[int],
+    winter_months: list[int],
+    month: int,
+    shoulder_months: list[int] | None = None,
+) -> str | None:
+    """"summer", "winter", "shoulder", or None (the zone uses its own settings).
+    If a month is in several lists: summer, then winter, then shoulder."""
     if month in summer_months:
         return "summer"
     if month in winter_months:
         return "winter"
+    if month in (shoulder_months or []):
+        return "shoulder"
     return None

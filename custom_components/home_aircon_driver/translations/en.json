@@ -72,7 +72,7 @@
           "hardware": "Sensors, outputs and thresholds",
           "programs": "Scheduled programs",
           "timeouts": "How long before a sensor counts as silent",
-          "seasons": "Summer and winter (months and modes)"
+          "seasons": "Summer, winter and shoulder (months and modes)"
         }
       },
       "hardware": {
@@ -122,13 +122,15 @@
         "data": {}
       },
       "seasons": {
-        "title": "Summer and winter",
-        "description": "Set which months are summer and which are winter, and what the zone does in each. The summer and winter temperatures are the zone's Summer target and Winter target numbers, and the Seasons switch turns this on (it is off until you switch it on). Months in neither list use the zone's own mode and target. A schedule program, a Cool to/Heat to boost and the tank guard all override it.",
+        "title": "Summer, winter and shoulder",
+        "description": "Set which months are summer, winter and shoulder (spring/autumn), and what the zone does in each. Each has its own target: the zone's Summer target, Winter target and Shoulder target numbers. The Seasons switch turns this on (it is off until you switch it on). Shoulder defaults to Auto, which only heats or cools when the room strays a full deadband from the target, so a mild overnight drop does not run the unit. A month in more than one list uses summer, then winter, then shoulder. A schedule program, a Cool to/Heat to boost and the tank guard all override it.",
         "data": {
           "summer_months": "Summer months",
           "summer_mode": "Summer mode",
           "winter_months": "Winter months",
-          "winter_mode": "Winter mode"
+          "winter_mode": "Winter mode",
+          "shoulder_months": "Shoulder months (spring/autumn)",
+          "shoulder_mode": "Shoulder mode"
         }
       }
     },
@@ -157,6 +159,9 @@
       },
       "winter_target": {
         "name": "Winter target"
+      },
+      "shoulder_target": {
+        "name": "Shoulder target"
       }
     },
     "sensor": {

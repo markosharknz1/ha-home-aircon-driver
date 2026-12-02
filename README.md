@@ -84,16 +84,19 @@ deadband 3° -> cooling starts at 26° and runs down to 23°; heating starts at 
 runs up to 23°. Auto mode does both. A smaller deadband holds the room tighter but
 cycles the unit more often.
 
-## Summer and winter temperatures
+## Summer, winter and shoulder temperatures
 
-Each zone has a **Summer target** and a **Winter target** (whole degrees), and a
-**Seasons** switch. With Seasons on, the zone follows the summer setting in the summer
+Each zone has a **Summer target**, a **Winter target** and a **Shoulder target** (whole
+degrees), and a **Seasons** switch. With Seasons on, the zone follows the summer setting in the summer
 months and the winter setting in the winter months, with no schedule helper needed:
 summer defaults to **Dec-Feb, cool**, winter to **Jun-Aug, heat** (southern hemisphere;
-change the months and modes under ⚙ Configure -> *Summer and winter*). Other months use
-the zone's own mode and target. Seasons is **off until you switch it on**. Priority: tank
+change the months and modes under ⚙ Configure -> *Summer and winter*). **Shoulder** (spring and autumn, defaults
+Mar-May and Sep-Nov) defaults to **Auto**, which only heats or cools once the room strays
+a full deadband from the target, so a mild overnight drop does not run the unit. Months in
+none of the lists use the zone's own mode and target. A month in several lists uses
+summer, then winter, then shoulder. Seasons is **off until you switch it on**. Priority: tank
 guard > Cool to/Heat to boost > schedule program > season > the zone's own mode/target.
-On the card the ⚙ panel has the two targets and the zone shows the active season.
+On the card the ⚙ panel has the three targets and the zone shows the active season.
 
 ## Scheduled programs (winter heating, summer cooling)
 

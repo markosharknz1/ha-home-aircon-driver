@@ -699,3 +699,33 @@ def test_setting_season_targets_rounds_to_whole_degrees():
     run(z.async_set_summer_target(24.6))
     run(z.async_set_winter_target(19.4))
     assert z.summer_target == 25.0 and z.winter_target == 19.0
+
+
+def test_shoulder_season_defaults_to_auto_and_uses_its_own_target():
+    h = make_hass()
+    h.states.set("sensor.room", 21.0)            # inside the band: 22 target, deadband 2 -> no heating yet
+    h.states.set("climate.ac", "off", dict(AC))
+    m = str(_this_month())
+    z = zone(h, summer_months=[], winter_months=[], shoulder_months=[m])
+    z.mode = "off"
+    z.seasons_enabled, z.shoulder_target, z.deadband = True, 22.0, 2.0
+    run(z.async_evaluate())
+    assert z.active_season["name"] == "shoulder" and z.active_season["mode"] == "auto"
+    assert z.eff_target == 22.0
+    assert z.status == "idle"                    # mild drop (1 degree) does not run the unit
+    h.states.set("sensor.room", 19.5)            # now a full deadband below target -> heats
+    run(z.async_evaluate())
+    assert z.status == "heating"
+
+
+def test_shoulder_target_rounds_and_summer_beats_shoulder():
+    h = make_hass()
+    h.states.set("sensor.room", 25.0)
+    h.states.set("climate.ac", "off", dict(AC))
+    m = str(_this_month())
+    z = zone(h, summer_months=[m], winter_months=[], shoulder_months=[m])
+    z.seasons_enabled = True
+    run(z.async_set_shoulder_target(21.6))
+    assert z.shoulder_target == 22.0
+    run(z.async_evaluate())
+    assert z.active_season["name"] == "summer"

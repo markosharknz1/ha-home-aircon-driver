@@ -18,7 +18,7 @@ async def async_setup_entry(
 ) -> None:
     ctrl = hass.data[DOMAIN][entry.entry_id]
     if isinstance(ctrl, ZoneController):
-        async_add_entities([TargetNumber(ctrl), DeadbandNumber(ctrl), SummerTargetNumber(ctrl), WinterTargetNumber(ctrl)])
+        async_add_entities([TargetNumber(ctrl), DeadbandNumber(ctrl), SummerTargetNumber(ctrl), WinterTargetNumber(ctrl), ShoulderTargetNumber(ctrl)])
 
 
 class _ZoneNumber(AirconEntity, NumberEntity, RestoreEntity):
@@ -110,3 +110,20 @@ class WinterTargetNumber(_ZoneNumber):
 
     async def async_set_native_value(self, value: float) -> None:
         await self.ctrl.async_set_winter_target(value)
+
+
+class ShoulderTargetNumber(_ZoneNumber):
+    _attr_native_min_value = 10
+    _attr_native_max_value = 32
+    _attr_native_step = 1
+    attr_name = "shoulder_target"
+
+    def __init__(self, ctrl: ZoneController) -> None:
+        super().__init__(ctrl, "number", "shoulder_target")
+
+    async def async_added_to_hass(self) -> None:
+        await super().async_added_to_hass()
+        self.ctrl.shoulder_target = float(round(self.ctrl.shoulder_target))
+
+    async def async_set_native_value(self, value: float) -> None:
+        await self.ctrl.async_set_shoulder_target(value)

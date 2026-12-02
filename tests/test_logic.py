@@ -118,3 +118,13 @@ def test_months_and_pick_season():
     assert logic.pick_season(s, w, 7) == "winter"
     assert logic.pick_season(s, w, 4) is None            # shoulder month
     assert logic.pick_season([4], [4], 4) == "summer"    # overlap: summer wins
+
+
+def test_pick_season_with_shoulder():
+    s, w, sh = [12, 1, 2], [6, 7, 8], [3, 4, 5, 9, 10, 11]
+    assert logic.pick_season(s, w, 4, sh) == "shoulder"
+    assert logic.pick_season(s, w, 7, sh) == "winter"
+    assert logic.pick_season(s, w, 1, sh) == "summer"
+    assert logic.pick_season([4], [4], 4, [4]) == "summer"      # summer > winter > shoulder
+    assert logic.pick_season([], [4], 4, [4]) == "winter"
+    assert logic.pick_season(s, w, 4) is None                   # no shoulder list given

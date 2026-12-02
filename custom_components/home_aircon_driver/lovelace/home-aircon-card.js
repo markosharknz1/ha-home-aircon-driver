@@ -156,7 +156,7 @@ class HomeAirconCard extends HTMLElement {
       .flatMap((z) => this._dampers(z))
       .map((id) => (hass.states[id] ? hass.states[id].state : "-"))
       .join("");
-    sig += "#" + dsig + zones.map((z) => { const p = hass.states["switch." + z.slug + "_programs"]; const st = hass.states[z.e.status]; return (p ? p.state : "") + JSON.stringify((st && st.attributes.program) || "") + JSON.stringify((st && st.attributes.season) || "") + ((hass.states["switch." + z.slug + "_seasons"] || {}).state || "") + ((hass.states["number." + z.slug + "_summer_target"] || {}).state || "") + ((hass.states["number." + z.slug + "_winter_target"] || {}).state || ""); }).join("");
+    sig += "#" + dsig + zones.map((z) => { const p = hass.states["switch." + z.slug + "_programs"]; const st = hass.states[z.e.status]; return (p ? p.state : "") + JSON.stringify((st && st.attributes.program) || "") + JSON.stringify((st && st.attributes.season) || "") + ((hass.states["switch." + z.slug + "_seasons"] || {}).state || "") + ((hass.states["number." + z.slug + "_summer_target"] || {}).state || "") + ((hass.states["number." + z.slug + "_winter_target"] || {}).state || "") + ((hass.states["number." + z.slug + "_shoulder_target"] || {}).state || ""); }).join("");
     if (sig !== this._sig) {
       this._sig = sig;
       this._render();
@@ -445,6 +445,8 @@ class HomeAirconCard extends HTMLElement {
           <b class="val">${fmt0(num(this._state(ent)))}°</b>
           <button class="step" data-act="season_target" data-slug="${z.slug}" data-ent="${ent}" data-val="1">+</button></div>`;
         panel += row("☀️ Summer target", sumE) + row("❄️ Winter target", winE);
+        const shoE = "number." + z.slug + "_shoulder_target";
+        if (this._state(shoE)) panel += row("🍂 Shoulder target", shoE);
       }
     }
 
@@ -457,7 +459,7 @@ class HomeAirconCard extends HTMLElement {
       : "";
     const seasonInfo = stSt && stSt.attributes.season;
     const seasonLine = seasonInfo
-      ? `<div class="prog">${seasonInfo.name === "summer" ? "☀️" : "❄️"} ${seasonInfo.name === "summer" ? "Summer" : "Winter"}: ${esc(seasonInfo.mode)} ${fmt0(parseFloat(seasonInfo.target))}°</div>`
+      ? `<div class="prog">${({ summer: "☀️", winter: "❄️", shoulder: "🍂" })[seasonInfo.name] || ""} ${seasonInfo.name.charAt(0).toUpperCase() + seasonInfo.name.slice(1)}: ${esc(seasonInfo.mode)} ${fmt0(parseFloat(seasonInfo.target))}°</div>`
       : "";
     const sSw = this._state("switch." + z.slug + "_seasons");
     const seasonBtn = sSw

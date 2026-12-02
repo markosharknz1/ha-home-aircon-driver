@@ -24,10 +24,14 @@ from homeassistant.helpers.event import (
 from .const import (
     CONF_CLIMATES,
     CONF_BLIND_RUN,
+    CONF_SHOULDER_MODE,
+    CONF_SHOULDER_MONTHS,
     CONF_SUMMER_MODE,
     CONF_SUMMER_MONTHS,
     CONF_WINTER_MODE,
     CONF_WINTER_MONTHS,
+    DEFAULT_SHOULDER_MONTHS,
+    DEFAULT_SHOULDER_TARGET,
     DEFAULT_SUMMER_MONTHS,
     DEFAULT_SUMMER_TARGET,
     DEFAULT_WINTER_MONTHS,
@@ -295,6 +299,7 @@ class ZoneController(_Base):
         self.seasons_enabled = False   # off until the user switches it on
         self.summer_target = DEFAULT_SUMMER_TARGET
         self.winter_target = DEFAULT_WINTER_TARGET
+        self.shoulder_target = DEFAULT_SHOULDER_TARGET
         self.active_season: dict | None = None
         self.target = DEFAULT_TARGET
         self.deadband = DEFAULT_DEADBAND
@@ -333,11 +338,16 @@ class ZoneController(_Base):
             return None
         summer = months_from_options(self.cfg.get(CONF_SUMMER_MONTHS, DEFAULT_SUMMER_MONTHS))
         winter = months_from_options(self.cfg.get(CONF_WINTER_MONTHS, DEFAULT_WINTER_MONTHS))
-        which = pick_season(summer, winter, dt_util.now().month)
+        shoulder = months_from_options(self.cfg.get(CONF_SHOULDER_MONTHS, DEFAULT_SHOULDER_MONTHS))
+        which = pick_season(summer, winter, dt_util.now().month, shoulder)
         if which == "summer":
             return {"name": "summer", "mode": self.cfg.get(CONF_SUMMER_MODE) or "cool", "target": self.summer_target}
         if which == "winter":
             return {"name": "winter", "mode": self.cfg.get(CONF_WINTER_MODE) or "heat", "target": self.winter_target}
+        if which == "shoulder":
+            # Auto by default: heats/cools only when the room strays a full deadband
+            # from the target, so a mild overnight drop does not trigger the heater.
+            return {"name": "shoulder", "mode": self.cfg.get(CONF_SHOULDER_MODE) or "auto", "target": self.shoulder_target}
         return None
 
     async def async_set_seasons_enabled(self, on: bool) -> None:
@@ -350,6 +360,10 @@ class ZoneController(_Base):
 
     async def async_set_winter_target(self, value: float) -> None:
         self.winter_target = float(round(value))
+        await self.async_evaluate()
+
+    async def async_set_shoulder_target(self, value: float) -> None:
+        self.shoulder_target = float(round(value))
         await self.async_evaluate()
 
     @property
