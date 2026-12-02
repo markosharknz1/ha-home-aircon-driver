@@ -82,6 +82,7 @@ class ZoneThermostat(AirconEntity, ClimateEntity):
             "manual_target": self.ctrl.target,
             "deadband": self.ctrl.deadband,
             "program_active": self.ctrl.active_program is not None,
+            "season": (self.ctrl.active_season or {}).get("name"),
             "boost_active": self.ctrl.override is not None,
             "temperature_source": self.ctrl.temp_source,
         }

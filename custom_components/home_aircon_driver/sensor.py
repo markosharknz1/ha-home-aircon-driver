@@ -64,6 +64,9 @@ class ZoneStatus(AirconEntity, SensorEntity):
         attrs: dict = {"damper_switches": list(self.ctrl.damper_switches.values())}
         if self.ctrl.last_error:
             attrs["last_error"] = self.ctrl.last_error
+        se = self.ctrl.active_season
+        if se:
+            attrs["season"] = {"name": se["name"], "mode": se["mode"], "target": se["target"]}
         if p:
             attrs["program"] = {"mode": p["mode"], "target": p["target"], "schedule": p["schedule"]}
             st = self.ctrl.hass.states.get(p["schedule"])

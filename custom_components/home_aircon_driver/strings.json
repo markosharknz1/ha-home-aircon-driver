@@ -71,7 +71,8 @@
         "menu_options": {
           "hardware": "Sensors, outputs and thresholds",
           "programs": "Scheduled programs",
-          "timeouts": "How long before a sensor counts as silent"
+          "timeouts": "How long before a sensor counts as silent",
+          "seasons": "Summer and winter (months and modes)"
         }
       },
       "hardware": {
@@ -119,6 +120,16 @@
         "title": "Per-sensor silence limits",
         "description": "Minutes without a report before each sensor counts as silent. Zigbee sensors that push every few minutes can use a short limit; cloud or polled sensors that only update every few hours need a long one. The entry default is {default} min.",
         "data": {}
+      },
+      "seasons": {
+        "title": "Summer and winter",
+        "description": "Set which months are summer and which are winter, and what the zone does in each. The summer and winter temperatures are the zone's Summer target and Winter target numbers, and the Seasons switch turns this on (it is off until you switch it on). Months in neither list use the zone's own mode and target. A schedule program, a Cool to/Heat to boost and the tank guard all override it.",
+        "data": {
+          "summer_months": "Summer months",
+          "summer_mode": "Summer mode",
+          "winter_months": "Winter months",
+          "winter_mode": "Winter mode"
+        }
       }
     },
     "error": {
@@ -140,6 +151,12 @@
       },
       "deadband": {
         "name": "Deadband"
+      },
+      "summer_target": {
+        "name": "Summer target"
+      },
+      "winter_target": {
+        "name": "Winter target"
       }
     },
     "sensor": {
@@ -186,6 +203,9 @@
     "switch": {
       "programs": {
         "name": "Programs"
+      },
+      "seasons": {
+        "name": "Seasons"
       }
     },
     "binary_sensor": {

@@ -10,11 +10,12 @@ from __future__ import annotations
 
 import logging
 import time
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta  # noqa: F401
 from typing import Callable
 
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant, callback
+from homeassistant.util import dt as dt_util
 from homeassistant.helpers.event import (
     async_track_state_change_event,
     async_track_time_interval,
@@ -23,6 +24,14 @@ from homeassistant.helpers.event import (
 from .const import (
     CONF_CLIMATES,
     CONF_BLIND_RUN,
+    CONF_SUMMER_MODE,
+    CONF_SUMMER_MONTHS,
+    CONF_WINTER_MODE,
+    CONF_WINTER_MONTHS,
+    DEFAULT_SUMMER_MONTHS,
+    DEFAULT_SUMMER_TARGET,
+    DEFAULT_WINTER_MONTHS,
+    DEFAULT_WINTER_TARGET,
     CONF_COOLERS,
     CONF_CRITICAL,
     CONF_CRITICAL_SETPOINT,
@@ -65,7 +74,9 @@ from .logic import (
     corrected_setpoint,
     decide,
     override_reached,
+    months_from_options,
     pick_program,
+    pick_season,
     programs_from_options,
     PROBLEM_NO_RESPONSE,
     classify_input,
@@ -280,6 +291,11 @@ class ZoneController(_Base):
         self.eff_target = DEFAULT_TARGET  # target actually in force
         self.last_error: str | None = None
         self.active_program: dict | None = None
+        # Seasons: a summer and a winter target (+ their months/modes in options)
+        self.seasons_enabled = False   # off until the user switches it on
+        self.summer_target = DEFAULT_SUMMER_TARGET
+        self.winter_target = DEFAULT_WINTER_TARGET
+        self.active_season: dict | None = None
         self.target = DEFAULT_TARGET
         self.deadband = DEFAULT_DEADBAND
         self.action = ACT_IDLE
@@ -309,7 +325,32 @@ class ZoneController(_Base):
         if not self.programs_enabled:
             return None
         on = {p["schedule"]: (self.hass.states.get(p["schedule"]) or SimpleState).state == "on" for p in self.programs}
-        return pick_program(self.programs, on, datetime.now().month)
+        return pick_program(self.programs, on, dt_util.now().month)
+
+    def _current_season(self) -> dict | None:
+        """The summer/winter setting in force this month, if Seasons is on."""
+        if not self.seasons_enabled:
+            return None
+        summer = months_from_options(self.cfg.get(CONF_SUMMER_MONTHS, DEFAULT_SUMMER_MONTHS))
+        winter = months_from_options(self.cfg.get(CONF_WINTER_MONTHS, DEFAULT_WINTER_MONTHS))
+        which = pick_season(summer, winter, dt_util.now().month)
+        if which == "summer":
+            return {"name": "summer", "mode": self.cfg.get(CONF_SUMMER_MODE) or "cool", "target": self.summer_target}
+        if which == "winter":
+            return {"name": "winter", "mode": self.cfg.get(CONF_WINTER_MODE) or "heat", "target": self.winter_target}
+        return None
+
+    async def async_set_seasons_enabled(self, on: bool) -> None:
+        self.seasons_enabled = on
+        await self.async_evaluate()
+
+    async def async_set_summer_target(self, value: float) -> None:
+        self.summer_target = float(round(value))
+        await self.async_evaluate()
+
+    async def async_set_winter_target(self, value: float) -> None:
+        self.winter_target = float(round(value))
+        await self.async_evaluate()
 
     @property
     def dampers(self) -> list[str]:
@@ -506,8 +547,11 @@ class ZoneController(_Base):
         # A scheduled program (schedule helper "on" + season match) replaces
         # the manual mode/target while it is active.
         self.active_program = self._current_program()
-        mode = self.active_program["mode"] if self.active_program else self.mode
-        target = self.active_program["target"] if self.active_program else self.target
+        # Precedence: program > season (summer/winter) > your own mode/target.
+        self.active_season = None if self.active_program else self._current_season()
+        src = self.active_program or self.active_season
+        mode = src["mode"] if src else self.mode
+        target = src["target"] if src else self.target
         self.eff_mode = mode
         if level >= LEVEL_WARN:
             sp = min((g[2] if g[0] == LEVEL_CRITICAL else g[1]) for g in self._guards.values())

@@ -22,7 +22,7 @@ async def async_setup_entry(
 ) -> None:
     ctrl = hass.data[DOMAIN][entry.entry_id]
     if isinstance(ctrl, ZoneController):
-        ents = [ProgramsSwitch(ctrl)]
+        ents = [ProgramsSwitch(ctrl), SeasonsSwitch(ctrl)]
         ents += [DamperSwitch(ctrl, fan_id) for fan_id in ctrl.dampers]
         async_add_entities(ents)
 
@@ -79,3 +79,26 @@ class DamperSwitch(AirconEntity, SwitchEntity, RestoreEntity):
 
     async def async_turn_off(self, **kwargs) -> None:
         await self.ctrl.async_set_damper(self.fan_id, False)
+
+
+class SeasonsSwitch(AirconEntity, SwitchEntity, RestoreEntity):
+    """Master on/off for the summer/winter targets (off until you switch it on)."""
+
+    def __init__(self, ctrl: ZoneController) -> None:
+        super().__init__(ctrl, "switch", "seasons")
+
+    @property
+    def is_on(self) -> bool:
+        return self.ctrl.seasons_enabled
+
+    async def async_added_to_hass(self) -> None:
+        await super().async_added_to_hass()
+        last = await self.async_get_last_state()
+        if last and last.state in ("on", "off"):
+            self.ctrl.seasons_enabled = last.state == "on"
+
+    async def async_turn_on(self, **kwargs) -> None:
+        await self.ctrl.async_set_seasons_enabled(True)
+
+    async def async_turn_off(self, **kwargs) -> None:
+        await self.ctrl.async_set_seasons_enabled(False)

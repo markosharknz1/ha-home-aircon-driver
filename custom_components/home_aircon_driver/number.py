@@ -18,7 +18,7 @@ async def async_setup_entry(
 ) -> None:
     ctrl = hass.data[DOMAIN][entry.entry_id]
     if isinstance(ctrl, ZoneController):
-        async_add_entities([TargetNumber(ctrl), DeadbandNumber(ctrl)])
+        async_add_entities([TargetNumber(ctrl), DeadbandNumber(ctrl), SummerTargetNumber(ctrl), WinterTargetNumber(ctrl)])
 
 
 class _ZoneNumber(AirconEntity, NumberEntity, RestoreEntity):
@@ -76,3 +76,37 @@ class DeadbandNumber(_ZoneNumber):
 
     async def async_set_native_value(self, value: float) -> None:
         await self.ctrl.async_set_deadband(float(max(1, round(value))))
+
+
+class SummerTargetNumber(_ZoneNumber):
+    _attr_native_min_value = 10
+    _attr_native_max_value = 32
+    _attr_native_step = 1
+    attr_name = "summer_target"
+
+    def __init__(self, ctrl: ZoneController) -> None:
+        super().__init__(ctrl, "number", "summer_target")
+
+    async def async_added_to_hass(self) -> None:
+        await super().async_added_to_hass()
+        self.ctrl.summer_target = float(round(self.ctrl.summer_target))
+
+    async def async_set_native_value(self, value: float) -> None:
+        await self.ctrl.async_set_summer_target(value)
+
+
+class WinterTargetNumber(_ZoneNumber):
+    _attr_native_min_value = 10
+    _attr_native_max_value = 32
+    _attr_native_step = 1
+    attr_name = "winter_target"
+
+    def __init__(self, ctrl: ZoneController) -> None:
+        super().__init__(ctrl, "number", "winter_target")
+
+    async def async_added_to_hass(self) -> None:
+        await super().async_added_to_hass()
+        self.ctrl.winter_target = float(round(self.ctrl.winter_target))
+
+    async def async_set_native_value(self, value: float) -> None:
+        await self.ctrl.async_set_winter_target(value)

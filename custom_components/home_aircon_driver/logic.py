@@ -243,3 +243,26 @@ def classify_input(
     if limit_s is not None and last_seen is not None and (now - last_seen) > limit_s:
         return PROBLEM_SILENT
     return None
+
+
+def months_from_options(raw) -> list[int]:
+    """Month selections are stored as strings ("12", "1"); return sorted ints."""
+    out = []
+    for m in raw or []:
+        try:
+            n = int(m)
+        except (TypeError, ValueError):
+            continue
+        if 1 <= n <= 12:
+            out.append(n)
+    return sorted(set(out))
+
+
+def pick_season(summer_months: list[int], winter_months: list[int], month: int) -> str | None:
+    """"summer", "winter", or None (shoulder months: the zone uses its own settings).
+    If a month is in both lists, summer wins."""
+    if month in summer_months:
+        return "summer"
+    if month in winter_months:
+        return "winter"
+    return None

@@ -156,7 +156,7 @@ class HomeAirconCard extends HTMLElement {
       .flatMap((z) => this._dampers(z))
       .map((id) => (hass.states[id] ? hass.states[id].state : "-"))
       .join("");
-    sig += "#" + dsig + zones.map((z) => { const p = hass.states["switch." + z.slug + "_programs"]; const st = hass.states[z.e.status]; return (p ? p.state : "") + JSON.stringify((st && st.attributes.program) || ""); }).join("");
+    sig += "#" + dsig + zones.map((z) => { const p = hass.states["switch." + z.slug + "_programs"]; const st = hass.states[z.e.status]; return (p ? p.state : "") + JSON.stringify((st && st.attributes.program) || "") + JSON.stringify((st && st.attributes.season) || "") + ((hass.states["switch." + z.slug + "_seasons"] || {}).state || "") + ((hass.states["number." + z.slug + "_summer_target"] || {}).state || "") + ((hass.states["number." + z.slug + "_winter_target"] || {}).state || ""); }).join("");
     if (sig !== this._sig) {
       this._sig = sig;
       this._render();
@@ -307,6 +307,15 @@ class HomeAirconCard extends HTMLElement {
         });
         break;
       }
+      case "season_target": {
+        const cur = num(this._state(el.dataset.ent)) ?? 22;
+        this._call("number", "set_value", {
+          entity_id: el.dataset.ent,
+          value: Math.min(32, Math.max(10, Math.round(cur + parseFloat(val)))),
+        });
+        break;
+      }
+      case "seasons":
       case "programs":
       case "damper":
         this._call("homeassistant", "toggle", { entity_id: el.dataset.ent });
@@ -428,6 +437,15 @@ class HomeAirconCard extends HTMLElement {
         <b class="val">${db.toFixed(0)}°</b>
         <button class="step" data-act="deadband" data-slug="${z.slug}" data-val="1">+</button>
         <span class="hint">Cool above ${fmt0(target + db)}° · Heat below ${fmt0(target - db)}° · runs until ${fmt0(target)}°</span></div>`;
+      const sumE = "number." + z.slug + "_summer_target";
+      const winE = "number." + z.slug + "_winter_target";
+      if (this._state(sumE) && this._state(winE)) {
+        const row = (label, ent) => `<div class="panel"><span class="lbl">${label}</span>
+          <button class="step" data-act="season_target" data-slug="${z.slug}" data-ent="${ent}" data-val="-1">−</button>
+          <b class="val">${fmt0(num(this._state(ent)))}°</b>
+          <button class="step" data-act="season_target" data-slug="${z.slug}" data-ent="${ent}" data-val="1">+</button></div>`;
+        panel += row("☀️ Summer target", sumE) + row("❄️ Winter target", winE);
+      }
     }
 
     const stSt = this._state(z.e.status);
@@ -436,6 +454,14 @@ class HomeAirconCard extends HTMLElement {
     const until = prog && prog.next_event ? new Date(prog.next_event).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }) : null;
     const progLine = prog
       ? `<div class="prog">📅 Program: ${esc(prog.mode)} ${fmt0(parseFloat(prog.target))}°${until ? " until " + until : ""}</div>`
+      : "";
+    const seasonInfo = stSt && stSt.attributes.season;
+    const seasonLine = seasonInfo
+      ? `<div class="prog">${seasonInfo.name === "summer" ? "☀️" : "❄️"} ${seasonInfo.name === "summer" ? "Summer" : "Winter"}: ${esc(seasonInfo.mode)} ${fmt0(parseFloat(seasonInfo.target))}°</div>`
+      : "";
+    const sSw = this._state("switch." + z.slug + "_seasons");
+    const seasonBtn = sSw
+      ? `<button class="chip ${sSw.state === "on" ? "on" : ""}" data-act="seasons" data-slug="${z.slug}" data-ent="switch.${z.slug}_seasons">☀️ Seasons ${sSw.state === "on" ? "on" : "off"}</button>`
       : "";
     const progBtn = pSw
       ? `<button class="chip ${pSw.state === "on" ? "on" : ""}" data-act="programs" data-slug="${z.slug}" data-ent="switch.${z.slug}_programs">📅 Programs ${pSw.state === "on" ? "on" : "off"}</button>`
@@ -459,6 +485,7 @@ class HomeAirconCard extends HTMLElement {
       ${this._dropHtml(z)}
       ${banner}
       ${progLine}
+      ${seasonLine}
       <div class="ctl">
         <div class="segs">${modes}</div>
         <div class="tgt">
@@ -471,6 +498,7 @@ class HomeAirconCard extends HTMLElement {
         <button class="chip cool ${u.panel === "cool" ? "on" : ""}" data-act="panel" data-slug="${z.slug}" data-val="cool">❄️ Cool to…</button>
         <button class="chip heat ${u.panel === "heat" ? "on" : ""}" data-act="panel" data-slug="${z.slug}" data-val="heat">🔥 Heat to…</button>
         ${progBtn}
+        ${seasonBtn}
         <button class="chip ${u.panel === "graph" ? "on" : ""}" data-act="panel" data-slug="${z.slug}" data-val="graph">📈 24h</button>
         <button class="chip ${u.panel === "settings" ? "on" : ""}" data-act="panel" data-slug="${z.slug}" data-val="settings">⚙</button>
       </div>

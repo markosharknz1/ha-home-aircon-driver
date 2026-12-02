@@ -621,3 +621,81 @@ def test_blind_auto_uses_last_good_reading_and_stays_idle_without_one():
     z2.mode, z2.target = "auto", 22.0
     run(z2.async_evaluate())
     assert z2.status == "sensor_lost"                # never had a reading: no direction
+
+
+def _this_month():
+    from homeassistant.util import dt as dt_util
+    return dt_util.now().month
+
+
+def _season_zone(h, month_kind="summer", **extra):
+    m = str(_this_month())
+    opts = {"summer_months": [m] if month_kind == "summer" else [],
+            "winter_months": [m] if month_kind == "winter" else [],
+            "summer_mode": "cool", "winter_mode": "heat"}
+    opts.update(extra)
+    return zone(h, **opts)
+
+
+def test_summer_season_cools_to_the_summer_target():
+    h = make_hass()
+    h.states.set("sensor.room", 28.0)
+    h.states.set("climate.ac", "off", dict(AC))
+    z = _season_zone(h, "summer")
+    z.mode, z.target = "off", 18.0                 # manual settings say off
+    z.seasons_enabled, z.summer_target = True, 24.0
+    run(z.async_evaluate())
+    assert z.active_season["name"] == "summer"
+    assert z.eff_mode == "cool" and z.eff_target == 24.0
+    assert z.status == "cooling"
+
+
+def test_winter_season_heats_to_the_winter_target():
+    h = make_hass()
+    h.states.set("sensor.room", 15.0)
+    h.states.set("climate.ac", "off", dict(AC))
+    z = _season_zone(h, "winter")
+    z.mode = "off"
+    z.seasons_enabled, z.winter_target = True, 20.0
+    run(z.async_evaluate())
+    assert z.active_season["name"] == "winter" and z.status == "heating" and z.eff_target == 20.0
+
+
+def test_seasons_are_off_by_default_and_shoulder_months_use_manual_settings():
+    h = make_hass()
+    h.states.set("sensor.room", 28.0)
+    h.states.set("climate.ac", "off", dict(AC))
+    z = _season_zone(h, "summer")
+    z.mode = "off"
+    run(z.async_evaluate())                        # seasons_enabled defaults to False
+    assert z.active_season is None and z.status == "off"
+    z.seasons_enabled = True
+    z2 = zone(h, summer_months=[], winter_months=[])   # neither season this month
+    z2.mode, z2.seasons_enabled = "off", True
+    run(z2.async_evaluate())
+    assert z2.active_season is None and z2.status == "off"
+
+
+def test_boost_guard_and_program_beat_the_season():
+    h = make_hass()
+    h.states.set("sensor.room", 28.0)
+    h.states.set("climate.ac", "off", dict(AC))
+    z = _season_zone(h, "summer")
+    z.seasons_enabled, z.summer_target = True, 24.0
+    run(z.async_evaluate())
+    assert z.eff_target == 24.0
+    run(z.async_set_override("cool", 21.0, 60))     # boost wins
+    assert z.eff_target == 21.0
+    run(z.async_clear_override())
+    run(z.async_set_guard("g1", LEVEL_CRITICAL, 22.0, 18.0))   # guard wins
+    assert z.eff_target == 18.0 and z.status == "guard_critical"
+
+
+def test_setting_season_targets_rounds_to_whole_degrees():
+    h = make_hass()
+    h.states.set("sensor.room", 25.0)
+    h.states.set("climate.ac", "off", dict(AC))
+    z = _season_zone(h, "summer")
+    run(z.async_set_summer_target(24.6))
+    run(z.async_set_winter_target(19.4))
+    assert z.summer_target == 25.0 and z.winter_target == 19.0

@@ -109,3 +109,12 @@ def test_classify_input():
     assert c("23.4", 90, 100, limit_s=60) is None
     assert c("23.4", 10, 100, limit_s=60) == "silent"
     assert c("on", None, 100) is None            # outputs: availability only
+
+
+def test_months_and_pick_season():
+    assert logic.months_from_options(["12", "1", "2", "x", "13"]) == [1, 2, 12]
+    s, w = [12, 1, 2], [6, 7, 8]
+    assert logic.pick_season(s, w, 1) == "summer"
+    assert logic.pick_season(s, w, 7) == "winter"
+    assert logic.pick_season(s, w, 4) is None            # shoulder month
+    assert logic.pick_season([4], [4], 4) == "summer"    # overlap: summer wins

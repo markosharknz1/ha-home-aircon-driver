@@ -84,6 +84,17 @@ deadband 3° -> cooling starts at 26° and runs down to 23°; heating starts at 
 runs up to 23°. Auto mode does both. A smaller deadband holds the room tighter but
 cycles the unit more often.
 
+## Summer and winter temperatures
+
+Each zone has a **Summer target** and a **Winter target** (whole degrees), and a
+**Seasons** switch. With Seasons on, the zone follows the summer setting in the summer
+months and the winter setting in the winter months, with no schedule helper needed:
+summer defaults to **Dec-Feb, cool**, winter to **Jun-Aug, heat** (southern hemisphere;
+change the months and modes under ⚙ Configure -> *Summer and winter*). Other months use
+the zone's own mode and target. Seasons is **off until you switch it on**. Priority: tank
+guard > Cool to/Heat to boost > schedule program > season > the zone's own mode/target.
+On the card the ⚙ panel has the two targets and the zone shows the active season.
+
 ## Scheduled programs (winter heating, summer cooling)
 
 Create weekly time blocks with HA's own **Schedule helper** (Settings → Devices &

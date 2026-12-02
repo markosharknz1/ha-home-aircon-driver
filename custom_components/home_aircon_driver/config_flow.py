@@ -22,6 +22,12 @@ from homeassistant.util import slugify
 from .const import (
     CONF_CLIMATES,
     CONF_BLIND_RUN,
+    CONF_SUMMER_MODE,
+    CONF_SUMMER_MONTHS,
+    CONF_WINTER_MODE,
+    CONF_WINTER_MONTHS,
+    DEFAULT_SUMMER_MONTHS,
+    DEFAULT_WINTER_MONTHS,
     CONF_COOLERS,
     CONF_DAMPERS,
     CONF_CRITICAL,
@@ -162,6 +168,25 @@ def _programs_schema(d: dict) -> vol.Schema:
     return vol.Schema(fields)
 
 
+SEASON_KEYS = {CONF_SUMMER_MONTHS, CONF_WINTER_MONTHS, CONF_SUMMER_MODE, CONF_WINTER_MODE}
+
+
+def _seasons_schema(d: dict) -> vol.Schema:
+    months = [selector.SelectOptionDict(value=str(n + 1), label=m) for n, m in enumerate(MONTH_NAMES)]
+    month_sel = selector.SelectSelector(selector.SelectSelectorConfig(options=months, multiple=True))
+    mode_sel = selector.SelectSelector(
+        selector.SelectSelectorConfig(options=["cool", "heat", "auto"], mode=selector.SelectSelectorMode.DROPDOWN)
+    )
+    return vol.Schema(
+        {
+            vol.Required(CONF_SUMMER_MONTHS, default=d.get(CONF_SUMMER_MONTHS, DEFAULT_SUMMER_MONTHS)): month_sel,
+            vol.Required(CONF_SUMMER_MODE, default=d.get(CONF_SUMMER_MODE, "cool")): mode_sel,
+            vol.Required(CONF_WINTER_MONTHS, default=d.get(CONF_WINTER_MONTHS, DEFAULT_WINTER_MONTHS)): month_sel,
+            vol.Required(CONF_WINTER_MODE, default=d.get(CONF_WINTER_MODE, "heat")): mode_sel,
+        }
+    )
+
+
 def _own_climates(hass, entity_ids) -> list[str]:
     """Picked climate entities that are Home Aircon Driver thermostats; using
     one as an output would make a zone command itself."""
@@ -276,7 +301,7 @@ class HomeAirconDriverOptionsFlow(OptionsFlow):
     async def async_step_init(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
         if self._current().get(CONF_KIND) == KIND_GUARD:
             return self.async_show_menu(step_id="init", menu_options=["hardware", "timeouts"])
-        return self.async_show_menu(step_id="init", menu_options=["hardware", "programs", "timeouts"])
+        return self.async_show_menu(step_id="init", menu_options=["hardware", "programs", "seasons", "timeouts"])
 
     async def async_step_hardware(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
         current = self._current()
@@ -295,6 +320,11 @@ class HomeAirconDriverOptionsFlow(OptionsFlow):
                 return self._save(user_input, HW_KEYS)
         schema = _guard_schema(self.hass, current) if is_guard else _zone_schema(current)
         return self.async_show_form(step_id="hardware", data_schema=schema, errors=errors)
+
+    async def async_step_seasons(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
+        if user_input is not None:
+            return self._save(user_input, SEASON_KEYS)
+        return self.async_show_form(step_id="seasons", data_schema=_seasons_schema(self._current()))
 
     async def async_step_programs(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
         if user_input is not None:

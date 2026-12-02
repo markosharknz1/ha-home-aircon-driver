@@ -16,6 +16,14 @@ CONF_COOLERS = "coolers"
 CONF_DAMPERS = "dampers"
 CONF_SENSOR_MAX_AGE = "sensor_max_age_min"
 CONF_SENSOR_TIMEOUTS = "sensor_timeouts"  # {entity_id: minutes}, per-sensor override
+CONF_SUMMER_MONTHS = "summer_months"
+CONF_WINTER_MONTHS = "winter_months"
+CONF_SUMMER_MODE = "summer_mode"
+CONF_WINTER_MODE = "winter_mode"
+DEFAULT_SUMMER_MONTHS = ["12", "1", "2"]   # southern hemisphere
+DEFAULT_WINTER_MONTHS = ["6", "7", "8"]
+DEFAULT_SUMMER_TARGET = 24.0
+DEFAULT_WINTER_TARGET = 20.0
 CONF_BLIND_RUN = "run_when_blind"  # keep cooling/heating on the unit when sensors are lost
 CONF_REFRESH = "poll_quiet_sensors"  # opt-in; see README (can mask a dead sensor)
 
