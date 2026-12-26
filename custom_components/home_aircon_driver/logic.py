@@ -301,3 +301,92 @@ def replace_in_options(options: dict, old: str, new: str) -> dict | None:
         out["sensor_timeouts"] = limits
         changed = True
     return out if changed else None
+
+
+# ---- compressor protection ---------------------------------------------------
+def protect_compressor(
+    prev: str,
+    desired: str,
+    may_hold_run: bool,
+    now: float,
+    started_at: float | None,
+    stopped_at: float | None,
+    min_run_s: float,
+    min_rest_s: float,
+) -> tuple[str, str | None, float]:
+    """Stop short-cycling. Returns (action, hold, seconds_left).
+
+    hold "run":  the thermostat wants to stop but the unit has not run for the
+                 minimum time yet, so it keeps running. Only when may_hold_run:
+                 Off, a mode change, a boost or the tank guard stop it at once.
+    hold "rest": the unit stopped too recently to start again (this also covers
+                 a heat<->cool reversal, which stops first and then rests).
+    """
+    if prev != ACT_IDLE and desired == ACT_IDLE and may_hold_run and started_at is not None:
+        ran = now - started_at
+        if ran < min_run_s:
+            return prev, "run", min_run_s - ran
+    if prev != ACT_IDLE and desired != ACT_IDLE and desired != prev and min_rest_s > 0:
+        return ACT_IDLE, "rest", min_rest_s
+    if prev == ACT_IDLE and desired != ACT_IDLE and stopped_at is not None:
+        rested = now - stopped_at
+        if rested < min_rest_s:
+            return ACT_IDLE, "rest", min_rest_s - rested
+    return desired, None, 0.0
+
+
+# ---- "why is it doing that?" ---------------------------------------------------
+def _about(seconds: float) -> str:
+    return f"about {max(1, -(-int(seconds) // 60))} min"
+
+
+def explain(
+    status: str,
+    action: str,
+    mode: str,
+    temp: float | None,
+    target: float,
+    deadband: float,
+    hold: str | None = None,
+    hold_left_s: float = 0,
+    source: str | None = None,
+    mode_since: str | None = None,
+) -> str:
+    """One plain sentence or two saying what the zone is doing and why."""
+    tgt = f"{round(target)}°"
+    now_t = "no reading" if temp is None else f"{temp:.1f}°"
+    verb = "heat" if action == ACT_HEAT or status in ("override_heat", "lost_heat") else "cool"
+    ing = "heating" if verb == "heat" else "cooling"
+    rest = f" Starting in {_about(hold_left_s)} (compressor rest)." if hold == "rest" else ""
+    using = ""
+    if source == "program":
+        using = " Following a schedule program."
+    elif source:
+        using = f" Using the {source} setting."
+
+    if status == "guard_critical":
+        return f"Tank water is critical, so the zone is cooling to {tgt} to protect the tanks.{rest}"
+    if status == "guard_warn":
+        return f"Tank water is warm, so the zone is cooling to {tgt} to protect the tanks.{rest}"
+    if status in ("override_cool", "override_heat"):
+        return f"Boost: {ing} to {tgt}, then back to normal.{rest}"
+    if status == "outputs_lost":
+        return f"Wants to {verb}, but the aircon unit is unavailable."
+    if status in ("lost_cool", "lost_heat"):
+        return f"No sensor reading. The unit is {ing} to {tgt} on its own thermostat.{rest}{using}"
+    if status == "sensor_lost":
+        return f"No sensor reading, so the zone can't decide what to do.{using}"
+    if status == "off":
+        return "Mode is Off" + (f" (since {mode_since})." if mode_since else ".")
+    if status == "waiting":
+        return f"{now_t} now. Wants to {verb}, starting in {_about(hold_left_s)} (compressor rest).{using}"
+    if status in ("cooling", "heating"):
+        if hold == "run":
+            return f"Reached {tgt}. Running {_about(hold_left_s)} more (minimum run time).{using}"
+        return f"{ing.capitalize()}: {now_t} now, runs until {tgt}.{using}"
+    hi, lo = f"{round(target + deadband)}°", f"{round(target - deadband)}°"
+    if mode == "cool":
+        return f"Idle: {now_t} now. Cooling starts at {hi}.{using}"
+    if mode == "heat":
+        return f"Idle: {now_t} now. Heating starts at {lo}.{using}"
+    return f"Idle: {now_t} now. Cools at {hi}, heats at {lo}.{using}"

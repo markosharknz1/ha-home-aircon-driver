@@ -22,6 +22,10 @@ from homeassistant.util import slugify
 from .const import (
     CONF_CLIMATES,
     CONF_BLIND_RUN,
+    CONF_MIN_REST,
+    CONF_MIN_RUN,
+    DEFAULT_MIN_REST,
+    DEFAULT_MIN_RUN,
     CONF_SHOULDER_MODE,
     CONF_SHOULDER_MONTHS,
     CONF_SUMMER_MODE,
@@ -99,6 +103,8 @@ def _zone_schema(d: dict) -> vol.Schema:
             ): _num(5, 1440, 5, "min"),
             vol.Required(CONF_REFRESH, default=d.get(CONF_REFRESH, False)): selector.BooleanSelector(),
             vol.Required(CONF_BLIND_RUN, default=d.get(CONF_BLIND_RUN, True)): selector.BooleanSelector(),
+            vol.Required(CONF_MIN_RUN, default=d.get(CONF_MIN_RUN, DEFAULT_MIN_RUN)): _num(0, 30, 1, "min"),
+            vol.Required(CONF_MIN_REST, default=d.get(CONF_MIN_REST, DEFAULT_MIN_REST)): _num(0, 30, 1, "min"),
         }
     )
 
@@ -137,7 +143,7 @@ def _guard_schema(hass, d: dict) -> vol.Schema:
 
 MONTH_NAMES = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"]
 HW_KEYS = {
-    CONF_TEMP_SENSORS, CONF_CLIMATES, CONF_HEATERS, CONF_COOLERS, CONF_DAMPERS, CONF_SENSOR_MAX_AGE, CONF_REFRESH, CONF_BLIND_RUN,
+    CONF_TEMP_SENSORS, CONF_CLIMATES, CONF_HEATERS, CONF_COOLERS, CONF_DAMPERS, CONF_SENSOR_MAX_AGE, CONF_REFRESH, CONF_BLIND_RUN, CONF_MIN_RUN, CONF_MIN_REST,
     CONF_TANK_SENSORS, CONF_ZONES, CONF_WARN, CONF_CRITICAL, CONF_WARN_SETPOINT,
     CONF_CRITICAL_SETPOINT, CONF_HYSTERESIS, CONF_STALE_MIN, CONF_NOTIFY,
 }

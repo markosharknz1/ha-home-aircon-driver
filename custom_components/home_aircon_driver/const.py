@@ -28,6 +28,10 @@ DEFAULT_SUMMER_MONTHS = ["12", "1", "2"]   # southern hemisphere
 DEFAULT_WINTER_MONTHS = ["6", "7", "8"]
 DEFAULT_SUMMER_TARGET = 24.0
 DEFAULT_WINTER_TARGET = 20.0
+CONF_MIN_RUN = "min_run_min"    # compressor protection: shortest run
+CONF_MIN_REST = "min_rest_min"  # ...and shortest rest before restarting
+DEFAULT_MIN_RUN = 3
+DEFAULT_MIN_REST = 3
 CONF_BLIND_RUN = "run_when_blind"  # keep cooling/heating on the unit when sensors are lost
 CONF_REFRESH = "poll_quiet_sensors"  # opt-in; see README (can mask a dead sensor)
 

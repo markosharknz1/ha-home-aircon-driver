@@ -24,6 +24,10 @@ from homeassistant.helpers.event import (
 from .const import (
     CONF_CLIMATES,
     CONF_BLIND_RUN,
+    CONF_MIN_REST,
+    CONF_MIN_RUN,
+    DEFAULT_MIN_REST,
+    DEFAULT_MIN_RUN,
     CONF_SHOULDER_MODE,
     CONF_SHOULDER_MONTHS,
     CONF_SUMMER_MODE,
@@ -78,7 +82,9 @@ from .logic import (
     corrected_setpoint,
     decide,
     override_reached,
+    explain,
     months_from_options,
+    protect_compressor,
     pick_program,
     pick_season,
     programs_from_options,
@@ -289,6 +295,13 @@ class ZoneController(_Base):
         super().__init__(hass, entry)
         self.mode = "off"
         self.programs_enabled = True
+        # compressor protection + the plain-English reason shown on the card
+        self._started_at: float | None = None
+        self._stopped_at: float | None = None
+        self.hold: str | None = None
+        self.hold_left = 0.0
+        self.reason: str | None = None
+        self.mode_changed_at: float | None = None
         self.blind = False  # True while running on the unit's own thermostat with no usable sensor
         self._last_good: tuple[float, float] | None = None  # (temp, when) from the real sensors
         self.eff_mode = "off"      # mode actually in force (boost > program > manual)
@@ -445,6 +458,8 @@ class ZoneController(_Base):
 
     # ---- user settings (called by select/number entities) ----
     async def async_set_mode(self, mode: str) -> None:
+        if mode != self.mode:
+            self.mode_changed_at = time.time()
         self.mode = mode
         await self.async_evaluate()
 
@@ -557,6 +572,8 @@ class ZoneController(_Base):
         self.temperature, self.temp_source = temp, source
 
         self.blind = False
+        prev = self.action   # what the unit has been doing until now
+        normal = False       # True when the ordinary thermostat made the decision
         level = self.guard_level
         # A scheduled program (schedule helper "on" + season match) replaces
         # the manual mode/target while it is active.
@@ -589,10 +606,33 @@ class ZoneController(_Base):
                 self.action = ACT_IDLE
                 self.status = "sensor_lost" if mode != "off" else "off"
         else:
+            normal = True
             self.action = decide(temp, target, self.deadband, mode, self.action)
             self.status = {ACT_HEAT: "heating", ACT_COOL: "cooling"}.get(
                 self.action, "off" if mode == "off" else "idle"
             )
+
+        # Compressor protection: a minimum run time and a minimum rest.
+        desired = self.action
+        self.action, self.hold, self.hold_left = protect_compressor(
+            prev,
+            desired,
+            normal and mode in (prev, "auto"),
+            now,
+            self._started_at,
+            self._stopped_at,
+            float(self.cfg.get(CONF_MIN_RUN, DEFAULT_MIN_RUN)) * 60,
+            float(self.cfg.get(CONF_MIN_REST, DEFAULT_MIN_REST)) * 60,
+        )
+        if self.hold == "run":
+            self.status = "heating" if self.action == ACT_HEAT else "cooling"
+        elif self.hold == "rest" and normal:
+            self.status = "waiting"
+        if self.action != prev:
+            if self.action == ACT_IDLE:
+                self._stopped_at = now
+            else:
+                self._started_at = now
 
         if self.action != ACT_IDLE and self.outputs_lost:
             # Do not report "Cooling" when the unit is not there to do it.
@@ -600,6 +640,24 @@ class ZoneController(_Base):
         self.eff_target = target
         self.last_error = None
         await self._apply(target, temp, level)
+        try:
+            source = "program" if self.active_program else (self.active_season or {}).get("name")
+            self.reason = explain(
+                self.status, self.action if self.hold != "rest" else desired, self.eff_mode, temp, target,
+                self.deadband, self.hold, self.hold_left, source, self._mode_since(),
+            )
+        except Exception:  # noqa: BLE001 - an explanation must never break control
+            _LOGGER.exception("Zone %s: could not build the reason text", self.slug)
+            self.reason = None
+
+    def _mode_since(self) -> str | None:
+        if self.mode_changed_at is None:
+            return None
+        local = dt_util.as_local(dt_util.utc_from_timestamp(self.mode_changed_at))
+        clock = local.strftime("%I:%M %p").lstrip("0").lower()
+        if local.date() == dt_util.now().date():
+            return clock
+        return f"{local.day} {local.strftime('%b')}, {clock}"
 
     def _override_active(self, temp: float | None) -> bool:
         """True while an override should keep running; clears it when it is

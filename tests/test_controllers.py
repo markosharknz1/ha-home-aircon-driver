@@ -793,3 +793,68 @@ def test_rename_is_followed(monkeypatch):
     assert a.options["temperature_sensors"] == ["sensor.kitchen_temp"]
     repair.async_handle_registry_update(h, SimpleNamespace(data={"action": "update", "entity_id": "sensor.kitchen_temp"}))
     assert updated == ["a"]                   # other registry edits are ignored
+
+
+def _running_zone(h):
+    h.states.set("sensor.room", 25.0)
+    h.states.set("climate.ac", "off", dict(AC))
+    z = zone(h)
+    z.mode, z.target = "cool", 22.0
+    run(z.async_evaluate())
+    assert z.status == "cooling"
+    return z
+
+
+def test_minimum_run_time_then_minimum_rest():
+    h = make_hass()
+    z = _running_zone(h)
+    h.states.set("sensor.room", 21.9)            # target reached seconds after starting
+    run(z.async_evaluate())
+    assert z.status == "cooling" and z.hold == "run"
+    assert "minimum run time" in z.reason
+    z._started_at -= 600                         # ...now it has run long enough
+    run(z.async_evaluate())
+    assert z.status == "idle" and z.action == "idle"
+    h.states.set("sensor.room", 26.0)            # hot again straight away
+    run(z.async_evaluate())
+    assert z.status == "waiting" and z.action == "idle"
+    assert "compressor rest" in z.reason
+    z._stopped_at -= 600
+    run(z.async_evaluate())
+    assert z.status == "cooling"
+
+
+def test_off_stops_at_once_and_says_since_when():
+    h = make_hass()
+    z = _running_zone(h)
+    run(z.async_set_mode("off"))
+    assert z.action == "idle" and z.status == "off"
+    assert z.reason.startswith("Mode is Off (since ")
+
+
+def test_reason_for_idle_and_cooling():
+    h = make_hass()
+    z = _running_zone(h)
+    assert z.reason == "Cooling: 25.0° now, runs until 22°."
+    h2 = make_hass()
+    h2.states.set("sensor.room", 22.5)
+    h2.states.set("climate.ac", "off", dict(AC))
+    z2 = zone(h2)
+    z2.mode, z2.target, z2.deadband = "cool", 22.0, 2.0
+    run(z2.async_evaluate())
+    assert z2.reason == "Idle: 22.5° now. Cooling starts at 24°."
+
+
+def test_protection_can_be_switched_off():
+    h = make_hass()
+    h.states.set("sensor.room", 25.0)
+    h.states.set("climate.ac", "off", dict(AC))
+    z = zone(h, min_run_min=0, min_rest_min=0)
+    z.mode, z.target = "cool", 22.0
+    run(z.async_evaluate())
+    h.states.set("sensor.room", 21.9)
+    run(z.async_evaluate())
+    assert z.status == "idle"
+    h.states.set("sensor.room", 26.0)
+    run(z.async_evaluate())
+    assert z.status == "cooling"

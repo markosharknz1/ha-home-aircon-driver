@@ -49,7 +49,7 @@ class ZoneStatus(AirconEntity, SensorEntity):
     """off | idle | heating | cooling | guard_warn | guard_critical | sensor_lost"""
 
     _attr_device_class = SensorDeviceClass.ENUM
-    _attr_options = ["off", "idle", "heating", "cooling", "guard_warn", "guard_critical", "sensor_lost", "override_cool", "override_heat", "outputs_lost", "lost_cool", "lost_heat"]
+    _attr_options = ["off", "idle", "heating", "cooling", "guard_warn", "guard_critical", "sensor_lost", "override_cool", "override_heat", "outputs_lost", "lost_cool", "lost_heat", "waiting"]
 
     def __init__(self, ctrl: ZoneController) -> None:
         super().__init__(ctrl, "sensor", "status")
@@ -62,6 +62,8 @@ class ZoneStatus(AirconEntity, SensorEntity):
     def extra_state_attributes(self) -> dict:
         p = self.ctrl.active_program
         attrs: dict = {"damper_switches": list(self.ctrl.damper_switches.values())}
+        if self.ctrl.reason:
+            attrs["reason"] = self.ctrl.reason
         if self.ctrl.last_error:
             attrs["last_error"] = self.ctrl.last_error
         se = self.ctrl.active_season

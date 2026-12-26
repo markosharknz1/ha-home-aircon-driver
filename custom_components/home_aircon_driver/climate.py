@@ -85,6 +85,7 @@ class ZoneThermostat(AirconEntity, ClimateEntity):
             "season": (self.ctrl.active_season or {}).get("name"),
             "boost_active": self.ctrl.override is not None,
             "temperature_source": self.ctrl.temp_source,
+            "reason": self.ctrl.reason,
         }
 
     async def async_set_hvac_mode(self, hvac_mode: HVACMode) -> None:

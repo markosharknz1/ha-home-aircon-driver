@@ -146,3 +146,36 @@ def test_replace_in_options_swaps_every_reference():
     assert logic.replace_in_options(opts, "climate.unused", "climate.new") is None
     # replacing with an entity already listed must not duplicate it
     assert logic.replace_in_options(opts, "climate.ac_me", "climate.other")["climates"] == ["climate.other"]
+
+
+def test_protect_compressor():
+    p = logic.protect_compressor
+    # thermostat wants to stop after 60 s of a 180 s minimum run -> keeps running
+    assert p("cool", "idle", True, 1060, 1000, None, 180, 180) == ("cool", "run", 120)
+    assert p("cool", "idle", True, 1200, 1000, None, 180, 180) == ("idle", None, 0.0)
+    # Off / guard / boost (may_hold_run False) stop at once
+    assert p("cool", "idle", False, 1060, 1000, None, 180, 180) == ("idle", None, 0.0)
+    # restart too soon after stopping -> rests
+    assert p("idle", "cool", True, 1060, None, 1000, 180, 180) == ("idle", "rest", 120)
+    assert p("idle", "cool", True, 1200, None, 1000, 180, 180) == ("cool", None, 0.0)
+    assert p("idle", "cool", True, 1060, None, None, 180, 180) == ("cool", None, 0.0)   # never ran
+    # heat -> cool reversal stops first
+    assert p("heat", "cool", False, 1060, 1000, None, 180, 180) == ("idle", "rest", 180)
+    # protection switched off
+    assert p("cool", "idle", True, 1001, 1000, None, 0, 0) == ("idle", None, 0.0)
+    assert p("heat", "cool", False, 1001, 1000, None, 0, 0) == ("cool", None, 0.0)
+
+
+def test_explain():
+    e = logic.explain
+    assert e("idle", "idle", "cool", 23.4, 22, 2) == "Idle: 23.4° now. Cooling starts at 24°."
+    assert e("idle", "idle", "auto", 22.0, 22, 2) == "Idle: 22.0° now. Cools at 24°, heats at 20°."
+    assert e("cooling", "cool", "cool", 25.9, 22, 2) == "Cooling: 25.9° now, runs until 22°."
+    assert e("cooling", "cool", "cool", 21.9, 22, 2, "run", 100) == "Reached 22°. Running about 2 min more (minimum run time)."
+    assert e("waiting", "cool", "cool", 24.5, 22, 2, "rest", 61) == "24.5° now. Wants to cool, starting in about 2 min (compressor rest)."
+    assert e("off", "idle", "off", 28.0, 22, 2, mode_since="3:12 pm") == "Mode is Off (since 3:12 pm)."
+    assert e("off", "idle", "off", 28.0, 22, 2) == "Mode is Off."
+    assert "unavailable" in e("outputs_lost", "cool", "cool", 28.0, 22, 2)
+    assert e("lost_cool", "cool", "cool", None, 22, 2).startswith("No sensor reading. The unit is cooling to 22°")
+    assert e("guard_critical", "cool", "cool", 25.0, 18, 2).startswith("Tank water is critical")
+    assert e("idle", "idle", "cool", 23.0, 24, 1, source="summer").endswith("Using the summer setting.")

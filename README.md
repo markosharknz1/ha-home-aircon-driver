@@ -86,6 +86,22 @@ out, a reminder every 6 hours while it stays down, and one when it is back.
 Home Assistant cannot tell you that Home Assistant itself is down (as happens when the
 host stops): use an external check for that.
 
+## Why is it doing that?
+
+Each zone shows one plain line under its name saying what it is doing and why, for
+example *Idle: 23.4° now. Cooling starts at 24°.*, *Mode is Off (since 3:12 pm).* or
+*Reached 22°. Running about 2 min more (minimum run time).* The same text is the
+`reason` attribute of the zone's Status sensor and thermostat.
+
+## Compressor protection
+
+A unit that has just started runs for at least **3 minutes** before the thermostat may
+stop it, and a unit that has just stopped rests for at least **3 minutes** before it may
+start again (status *Waiting*). Change either under ⚙ Configure -> *Sensors, outputs and
+thresholds* (0 turns it off). Pressing Off, changing mode, a boost and the tank guard
+still stop the unit straight away; the rest before a restart applies to everything,
+including the tank guard.
+
 ## Target and deadband
 
 The **deadband** is the full distance from the target, in whole degrees. Target 23°,

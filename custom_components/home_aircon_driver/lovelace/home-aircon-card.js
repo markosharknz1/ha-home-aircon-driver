@@ -50,6 +50,7 @@ const STATUS_TEXT = {
   outputs_lost: "Unit unavailable",
   lost_cool: "Sensors lost - unit cooling",
   lost_heat: "Sensors lost - unit heating",
+  waiting: "Waiting",
 };
 const STATUS_KIND = {
   heating: "heat",
@@ -153,7 +154,7 @@ class HomeAirconCard extends HTMLElement {
       .flatMap((i) => Object.values(i.e))
       .map((id) => {
         const s = hass.states[id];
-        return s ? s.state + JSON.stringify(s.attributes.until_ts || "") + (s.attributes.problems ? JSON.stringify(s.attributes.problems.map((p) => p.entity + p.kind)) : "") : "-";
+        return s ? s.state + (s.attributes.reason || "") + JSON.stringify(s.attributes.until_ts || "") + (s.attributes.problems ? JSON.stringify(s.attributes.problems.map((p) => p.entity + p.kind)) : "") : "-";
       })
       .join("|");
     const dsig = zones
@@ -539,6 +540,7 @@ class HomeAirconCard extends HTMLElement {
         <span class="temp">${fmt(temp)}°</span>
         <span class="status ${kind}">${esc(STATUS_TEXT[status] || status)}</span>
       </div>
+      ${stSt && stSt.attributes.reason ? `<div class="why">${esc(stSt.attributes.reason)}</div>` : ""}
       ${this._dropHtml(z)}
       ${banner}
       ${progLine}
@@ -616,6 +618,7 @@ const CSS = `
   .pickrow { display:flex; gap:8px; flex-wrap:wrap; width:100%; margin:4px 0; }
   .pick { flex:1; min-width:180px; font:inherit; padding:5px; border-radius:8px;
     background:var(--card-background-color); color:var(--primary-text-color); }
+  .why { margin-top:4px; color:var(--secondary-text-color); font-size:.9em; }
   .prog { margin-top:6px; color:var(--secondary-text-color); font-size:.9em; }
   .ov.heat { background:rgba(255,112,67,.22); }
   .ctl { display:flex; align-items:center; gap:10px; margin-top:8px; flex-wrap:wrap; }
