@@ -60,6 +60,15 @@ zone with *If every sensor is lost, keep cooling/heating on the unit's own therm
 The unit judges by its own reading, which on a ducted system can be hot (return/roof
 air), so expect it to run harder than your sensor would have asked.
 
+## Repairing a broken entity
+
+- **Renamed** an entity in Home Assistant? Zones and guards follow it automatically.
+- **Removed and re-added** (new entity ID), or swapping hardware? The card's red warning
+  line has a **Replace…** button (admins only): pick the new entity and press *Use this*.
+  It updates every zone and guard that used the old one. The same thing is available as the
+  `home_aircon_driver.replace_entity` action, or per zone under ⚙ Configure ->
+  *Sensors, outputs and thresholds*.
+
 ## Dropout detection
 
 Every zone and tank guard watches what it depends on and raises a **Dropout** problem

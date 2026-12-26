@@ -256,6 +256,20 @@
           "description": "Zone slug."
         }
       }
+    },
+    "replace_entity": {
+      "name": "Replace an entity",
+      "description": "Swap a missing or changed entity for a new one in every zone and tank guard.",
+      "fields": {
+        "old_entity": {
+          "name": "Old entity",
+          "description": "The entity ID that stopped working."
+        },
+        "new_entity": {
+          "name": "New entity",
+          "description": "The entity to use instead."
+        }
+      }
     }
   }
 }

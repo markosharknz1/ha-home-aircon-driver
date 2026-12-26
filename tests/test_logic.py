@@ -128,3 +128,21 @@ def test_pick_season_with_shoulder():
     assert logic.pick_season([4], [4], 4, [4]) == "summer"      # summer > winter > shoulder
     assert logic.pick_season([], [4], 4, [4]) == "winter"
     assert logic.pick_season(s, w, 4) is None                   # no shoulder list given
+
+
+def test_replace_in_options_swaps_every_reference():
+    opts = {
+        "climates": ["climate.ac_me", "climate.other"],
+        "temperature_sensors": ["sensor.k"],
+        "program1_schedule": "schedule.old",
+        "sensor_timeouts": {"sensor.k": 90},
+        "notify_service": "notify.phone",
+    }
+    new = logic.replace_in_options(opts, "climate.ac_me", "climate.new")
+    assert new["climates"] == ["climate.new", "climate.other"] and opts["climates"][0] == "climate.ac_me"
+    new = logic.replace_in_options(opts, "sensor.k", "sensor.k2")
+    assert new["temperature_sensors"] == ["sensor.k2"] and new["sensor_timeouts"] == {"sensor.k2": 90}
+    assert logic.replace_in_options(opts, "schedule.old", "schedule.new")["program1_schedule"] == "schedule.new"
+    assert logic.replace_in_options(opts, "climate.unused", "climate.new") is None
+    # replacing with an entity already listed must not duplicate it
+    assert logic.replace_in_options(opts, "climate.ac_me", "climate.other")["climates"] == ["climate.other"]

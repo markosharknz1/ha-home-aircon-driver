@@ -122,6 +122,10 @@ class HomeAirconCard extends HTMLElement {
     this._sig = "";
     this._timer = null;
     this.shadowRoot.addEventListener("click", (ev) => this._onClick(ev));
+    this.shadowRoot.addEventListener("change", (ev) => {
+      if (this._repair && ev.target.matches && ev.target.matches("select.pick")) this._repair.choice = ev.target.value;
+    });
+    this._repair = null; // {old, choice, error} while picking a replacement
   }
 
   static getConfigElement() {
@@ -157,7 +161,7 @@ class HomeAirconCard extends HTMLElement {
       .map((id) => (hass.states[id] ? hass.states[id].state : "-"))
       .join("");
     sig += "#" + dsig + zones.map((z) => { const p = hass.states["switch." + z.slug + "_programs"]; const st = hass.states[z.e.status]; return (p ? p.state : "") + JSON.stringify((st && st.attributes.program) || "") + JSON.stringify((st && st.attributes.season) || "") + ((hass.states["switch." + z.slug + "_seasons"] || {}).state || "") + ((hass.states["number." + z.slug + "_summer_target"] || {}).state || "") + ((hass.states["number." + z.slug + "_winter_target"] || {}).state || "") + ((hass.states["number." + z.slug + "_shoulder_target"] || {}).state || ""); }).join("");
-    if (sig !== this._sig) {
+    if (sig !== this._sig && !this._repair) {
       this._sig = sig;
       this._render();
     }
@@ -166,7 +170,7 @@ class HomeAirconCard extends HTMLElement {
   connectedCallback() {
     // Remaining-time labels tick locally; no polling of HA.
     this._timer = setInterval(() => {
-      if (this._hasOverride) this._render();
+      if (this._hasOverride && !this._repair) this._render();
     }, 30000);
   }
   disconnectedCallback() {
@@ -284,6 +288,10 @@ class HomeAirconCard extends HTMLElement {
     const el = ev.target.closest("[data-act]");
     if (!el || !this._hass) return;
     const { act, slug } = el.dataset;
+    if (act === "repair" || act === "repair_cancel" || act === "repair_go") {
+      this._onRepair(act, el.dataset.ent);
+      return;
+    }
     const zone = (this._found.zones || []).find((z) => z.slug === slug);
     if (!zone) return;
     const u = this._u(slug);
@@ -370,8 +378,55 @@ class HomeAirconCard extends HTMLElement {
         cannot_cool: "has no working aircon while the tank water is hot",
       })[p.kind] || p.kind;
     return `<div class="drop">${probs
-      .map((p) => `<div>⚠️ <b>${esc(p.name)}</b> ${esc(phrase(p))}</div>`)
+      .map((p) => `<div class="dl"><span>⚠️ <b>${esc(p.name)}</b> ${esc(phrase(p))}</span>${this._repairHtml(p)}</div>`)
       .join("")}</div>`;
+  }
+
+  // ---- repair: swap a broken entity for another, from the card ----------
+  _repairHtml(p) {
+    const admin = this._hass && this._hass.user && this._hass.user.is_admin;
+    if (!admin || !["missing", "unavailable", "silent", "no_response"].includes(p.kind)) return "";
+    const r = this._repair;
+    if (!r || r.old !== p.entity) return `<button class="chip fix" data-act="repair" data-ent="${esc(p.entity)}">Replace…</button>`;
+    const opts = this._candidates(p.entity)
+      .map(([id, name]) => `<option value="${esc(id)}" ${r.choice === id ? "selected" : ""}>${esc(name)} (${esc(id)})</option>`)
+      .join("");
+    return `<div class="pickrow"><select class="pick"><option value="">Pick the replacement…</option>${opts}</select>
+      <button class="chip on" data-act="repair_go" data-ent="${esc(p.entity)}">Use this</button>
+      <button class="chip" data-act="repair_cancel">Cancel</button>
+      ${r.error ? `<div class="hint">${esc(r.error)}</div>` : ""}</div>`;
+  }
+
+  // Same kind of entity; temperature sensors only for sensors; never our own.
+  _candidates(old) {
+    const domain = old.split(".")[0];
+    const registry = this._hass.entities || {};
+    return Object.entries(this._hass.states)
+      .filter(([id, s]) => id !== old && id.split(".")[0] === domain)
+      .filter(([, s]) => domain !== "sensor" || s.attributes.device_class === "temperature")
+      .filter(([id]) => !(registry[id] && registry[id].platform === "home_aircon_driver"))
+      .map(([id, s]) => [id, s.attributes.friendly_name || id])
+      .sort((a, b) => a[1].localeCompare(b[1]));
+  }
+
+  async _onRepair(act, ent) {
+    if (act === "repair") this._repair = { old: ent, choice: "" };
+    else if (act === "repair_cancel") {
+      this._repair = null;
+      this._sig = "";
+    } else if (this._repair && this._repair.choice) {
+      try {
+        await this._hass.callService("home_aircon_driver", "replace_entity", {
+          old_entity: this._repair.old,
+          new_entity: this._repair.choice,
+        });
+        this._repair = null;
+        this._sig = "";
+      } catch (err) {
+        this._repair.error = String((err && err.message) || err);
+      }
+    }
+    this._render();
   }
 
   _guardHtml(g) {
@@ -556,6 +611,11 @@ const CSS = `
     padding:6px 10px; border-radius:8px; background:rgba(66,165,245,.2); }
   .drop { margin-top:8px; padding:6px 10px; border-radius:8px; background:rgba(244,67,54,.18);
     color:var(--primary-text-color); font-size:.9em; }
+  .dl { display:flex; align-items:center; justify-content:space-between; gap:8px; flex-wrap:wrap; }
+  .fix { background:var(--card-background-color); }
+  .pickrow { display:flex; gap:8px; flex-wrap:wrap; width:100%; margin:4px 0; }
+  .pick { flex:1; min-width:180px; font:inherit; padding:5px; border-radius:8px;
+    background:var(--card-background-color); color:var(--primary-text-color); }
   .prog { margin-top:6px; color:var(--secondary-text-color); font-size:.9em; }
   .ov.heat { background:rgba(255,112,67,.22); }
   .ctl { display:flex; align-items:center; gap:10px; margin-top:8px; flex-wrap:wrap; }

@@ -37,3 +37,15 @@ clear_override:
       example: lounge
       selector:
         text:
+replace_entity:
+  fields:
+    old_entity:
+      required: true
+      example: climate.ac_me
+      selector:
+        text:
+    new_entity:
+      required: true
+      example: climate.ac_me_2
+      selector:
+        entity:

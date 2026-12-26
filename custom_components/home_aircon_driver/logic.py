@@ -273,3 +273,31 @@ def pick_season(
     if month in (shoulder_months or []):
         return "shoulder"
     return None
+
+
+# ---- repairing entity references --------------------------------------------
+ENTITY_LIST_KEYS = ("temperature_sensors", "climates", "heaters", "coolers", "dampers", "tank_sensors")
+
+
+def replace_in_options(options: dict, old: str, new: str) -> dict | None:
+    """Return a copy of an entry's options with entity `old` swapped for `new`
+    everywhere it is used, or None if the entry does not use `old`."""
+    out = dict(options)
+    changed = False
+    for key in ENTITY_LIST_KEYS:
+        ids = out.get(key)
+        if ids and old in ids:
+            out[key] = list(dict.fromkeys(new if e == old else e for e in ids))
+            changed = True
+    for i in range(1, PROGRAM_SLOTS + 1):
+        key = f"program{i}_schedule"
+        if out.get(key) == old:
+            out[key] = new
+            changed = True
+    limits = out.get("sensor_timeouts")
+    if limits and old in limits:
+        limits = dict(limits)
+        limits[new] = limits.pop(old)
+        out["sensor_timeouts"] = limits
+        changed = True
+    return out if changed else None

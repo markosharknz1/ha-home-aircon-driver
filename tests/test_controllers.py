@@ -729,3 +729,67 @@ def test_shoulder_target_rounds_and_summer_beats_shoulder():
     assert z.shoulder_target == 22.0
     run(z.async_evaluate())
     assert z.active_season["name"] == "summer"
+
+
+def _repair_hass(monkeypatch, *entries):
+    from custom_components.home_aircon_driver import repair
+
+    h = make_hass()
+    updated = []
+
+    def update(entry, options):
+        entry.options = options
+        updated.append(entry.entry_id)
+
+    h.config_entries = SimpleNamespace(async_entries=lambda domain: list(entries), async_update_entry=update)
+    reg = SimpleNamespace(
+        async_get=lambda eid: SimpleNamespace(platform="home_aircon_driver") if eid == "climate.mine" else None,
+        async_get_entity_id=lambda *a: None,
+    )
+    monkeypatch.setattr(repair, "_registry", lambda hass: reg)
+    return h, updated, repair
+
+
+def _entry_with(entry_id, **options):
+    return SimpleNamespace(entry_id=entry_id, options=options, data={})
+
+
+def test_replace_entity_updates_every_zone_that_uses_it(monkeypatch):
+    a = _entry_with("a", climates=["climate.ac_me"])
+    b = _entry_with("b", climates=["climate.ac_me"])
+    c = _entry_with("c", climates=["climate.else"])
+    h, updated, repair = _repair_hass(monkeypatch, a, b, c)
+    h.states.set("climate.new", "off")
+    assert repair.async_replace_entity(h, "climate.ac_me", "climate.new") == 2
+    assert updated == ["a", "b"] and a.options["climates"] == ["climate.new"]
+
+
+def test_replace_entity_rejects_bad_choices(monkeypatch):
+    import pytest
+    from homeassistant.exceptions import HomeAssistantError
+
+    a = _entry_with("a", climates=["climate.ac_me"])
+    h, updated, repair = _repair_hass(monkeypatch, a)
+    h.states.set("sensor.x", 1)
+    h.states.set("climate.mine", "off")
+    h.states.set("climate.new", "off")
+    for old, new in (
+        ("climate.ac_me", "sensor.x"),        # wrong kind
+        ("climate.ac_me", "climate.mine"),    # our own thermostat
+        ("climate.ac_me", "climate.ghost"),   # does not exist
+        ("climate.unused", "climate.new"),    # nothing uses it
+    ):
+        with pytest.raises(HomeAssistantError):
+            repair.async_replace_entity(h, old, new)
+    assert updated == []
+
+
+def test_rename_is_followed(monkeypatch):
+    a = _entry_with("a", temperature_sensors=["sensor.kitchen"])
+    h, updated, repair = _repair_hass(monkeypatch, a)
+    repair.async_handle_registry_update(
+        h, SimpleNamespace(data={"action": "update", "old_entity_id": "sensor.kitchen", "entity_id": "sensor.kitchen_temp"})
+    )
+    assert a.options["temperature_sensors"] == ["sensor.kitchen_temp"]
+    repair.async_handle_registry_update(h, SimpleNamespace(data={"action": "update", "entity_id": "sensor.kitchen_temp"}))
+    assert updated == ["a"]                   # other registry edits are ignored

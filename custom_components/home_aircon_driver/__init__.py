@@ -12,10 +12,12 @@ from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import Platform
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers import config_validation as cv
+from homeassistant.helpers.service import async_register_admin_service
 
 from .const import CONF_KIND, DOMAIN, KIND_GUARD
 from .controllers import GuardController, ZoneController
 from .frontend import async_register_card
+from .repair import async_listen_renames, async_replace_entity
 
 PLATFORMS = [Platform.BINARY_SENSOR, Platform.CLIMATE, Platform.NUMBER, Platform.SELECT, Platform.SENSOR, Platform.SWITCH]
 
@@ -31,6 +33,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     ctrl.async_setup()
     await async_register_card(hass)
     _async_register_services(hass)
+    async_listen_renames(hass)
     return True
 
 
@@ -72,6 +75,19 @@ def _async_register_services(hass: HomeAssistant) -> None:
     )
     hass.services.async_register(
         DOMAIN, "clear_override", _clear_override, schema=vol.Schema({vol.Required("zone"): cv.string})
+    )
+
+    async def _replace_entity(call) -> None:
+        async_replace_entity(hass, call.data["old_entity"], call.data["new_entity"])
+
+    # Admin only: it rewrites the integration's configuration. The old entity
+    # may no longer exist, so it is validated as a string, not as an entity.
+    async_register_admin_service(
+        hass,
+        DOMAIN,
+        "replace_entity",
+        _replace_entity,
+        schema=vol.Schema({vol.Required("old_entity"): cv.string, vol.Required("new_entity"): cv.entity_id}),
     )
 
 
