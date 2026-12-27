@@ -36,6 +36,7 @@
           "poll_quiet_sensors": "Poll quiet sensors (ONLY for cloud/polled sensors; leave OFF for Zigbee - it can hide a dead sensor)",
           "notify_service": "Notify service for dropouts (optional, e.g. notify.mobile_app_phone)",
           "run_when_blind": "If every sensor is lost, keep cooling/heating on the unit's own thermostat",
+          "follow_manual": "If the unit is switched on by hand (wall panel or app), let it run to the target, then stop",
           "min_run_min": "Shortest run before the thermostat may stop the unit (minutes)",
           "min_rest_min": "Shortest rest before the unit may start again (minutes)"
         }
@@ -98,6 +99,7 @@
           "dampers": "Zone dampers (e.g. AirTouch zone fans, optional)",
           "poll_quiet_sensors": "Poll quiet sensors (ONLY for cloud/polled sensors; leave OFF for Zigbee - it can hide a dead sensor)",
           "run_when_blind": "If every sensor is lost, keep cooling/heating on the unit's own thermostat",
+          "follow_manual": "If the unit is switched on by hand (wall panel or app), let it run to the target, then stop",
           "min_run_min": "Shortest run before the thermostat may stop the unit (minutes)",
           "min_rest_min": "Shortest rest before the unit may start again (minutes)"
         }

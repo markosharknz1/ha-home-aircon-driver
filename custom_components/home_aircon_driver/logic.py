@@ -351,6 +351,7 @@ def explain(
     hold_left_s: float = 0,
     source: str | None = None,
     mode_since: str | None = None,
+    manual: bool = False,
 ) -> str:
     """One plain sentence or two saying what the zone is doing and why."""
     tgt = f"{round(target)}°"
@@ -369,6 +370,8 @@ def explain(
     if status == "guard_warn":
         return f"Tank water is warm, so the zone is cooling to {tgt} to protect the tanks.{rest}"
     if status in ("override_cool", "override_heat"):
+        if manual:
+            return f"Switched on by hand: {ing} to {tgt}, then it stops.{rest}"
         return f"Boost: {ing} to {tgt}, then back to normal.{rest}"
     if status == "outputs_lost":
         return f"Wants to {verb}, but the aircon unit is unavailable."

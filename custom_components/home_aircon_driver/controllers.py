@@ -24,6 +24,7 @@ from homeassistant.helpers.event import (
 from .const import (
     CONF_CLIMATES,
     CONF_BLIND_RUN,
+    CONF_FOLLOW_MANUAL,
     CONF_MIN_REST,
     CONF_MIN_RUN,
     DEFAULT_MIN_REST,
@@ -324,6 +325,7 @@ class ZoneController(_Base):
         self._guards: dict[str, tuple[int, float, float]] = {}
         self._last_cmd: dict[str, tuple[str, float, float]] = {}
         self._expect: dict[str, tuple[str, float]] = {}  # eid -> (mode asked for, first asked at)
+        self._seen: dict[str, str | None] = {}  # eid -> unit state at the last pass (spots a hand switch)
         # Active one-shot "cool to X" / "heat to X": kind, target, until (epoch s)
         self.override: dict | None = None
         # Ducted systems (e.g. AirTouch): zone-damper fans + their on/off
@@ -496,6 +498,48 @@ class ZoneController(_Base):
         """Called on startup with the saved override attributes."""
         if data and data.get("until", 0) > time.time():
             self.override = {"kind": data["kind"], "target": float(data["target"]), "until": float(data["until"])}
+            if data.get("manual"):
+                self.override["manual"] = True
+
+    def _manual_change(self, temp: float | None, target: float, level: int, now: float) -> None:
+        """Spot an aircon unit switched on or off by hand (wall panel, app).
+
+        On by hand -> run it like a boost to the target in force, then stop.
+        Off by hand -> cancel any boost and start again from idle, so the unit
+        stays off until the room is a full deadband away from the target.
+        A change is "by hand" only when it goes against what the driver last
+        asked that unit for; the driver's own commands never count.
+        """
+        follow = bool(self.cfg.get(CONF_FOLLOW_MANUAL, False))
+        for eid in self.climates:
+            st = self.hass.states.get(eid)
+            cur = st.state if st is not None else None
+            before = self._seen.get(eid)
+            self._seen[eid] = cur
+            last = self._last_cmd.get(eid)
+            if not follow or before is None or cur == before or last is None:
+                continue
+            asked = last[0]
+            if before == "off" and asked == "off" and level < LEVEL_WARN and self.override is None:
+                kind = cur if cur in (ACT_COOL, ACT_HEAT) else None
+                if cur in ("heat_cool", "auto") and temp is not None and temp != target:
+                    kind = ACT_COOL if temp > target else ACT_HEAT
+                if kind is None:
+                    continue
+                self.override = {
+                    "kind": kind,
+                    "target": float(round(target)),
+                    "until": now + DEFAULT_OVERRIDE_MINUTES * 60,
+                    "manual": True,
+                }
+                self._last_cmd.clear()
+                self.action = kind       # the unit is already running
+                self._started_at = now
+            elif cur == "off" and before in ("cool", "heat") and asked in ("cool", "heat"):
+                self.override = None
+                self._last_cmd.clear()
+                self.action = ACT_IDLE   # forget "was running": restart only past the deadband
+                self._stopped_at = now
 
     # ---- guard hooks ----
     async def async_set_guard(self, guard_id: str, level: int, warn_sp: float, crit_sp: float) -> None:
@@ -584,6 +628,8 @@ class ZoneController(_Base):
         mode = src["mode"] if src else self.mode
         target = src["target"] if src else self.target
         self.eff_mode = mode
+        self._manual_change(temp, target, level, now)
+        prev = self.action
         if level >= LEVEL_WARN:
             sp = min((g[2] if g[0] == LEVEL_CRITICAL else g[1]) for g in self._guards.values())
             target = min(target, sp)
@@ -645,6 +691,7 @@ class ZoneController(_Base):
             self.reason = explain(
                 self.status, self.action if self.hold != "rest" else desired, self.eff_mode, temp, target,
                 self.deadband, self.hold, self.hold_left, source, self._mode_since(),
+                bool(self.override and self.override.get("manual")),
             )
         except Exception:  # noqa: BLE001 - an explanation must never break control
             _LOGGER.exception("Zone %s: could not build the reason text", self.slug)

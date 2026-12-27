@@ -102,6 +102,17 @@ thresholds* (0 turns it off). Pressing Off, changing mode, a boost and the tank 
 still stop the unit straight away; the rest before a restart applies to everything,
 including the tank guard.
 
+## Switching the unit on by hand
+
+Off by default. Tick *If the unit is switched on by hand...* under ⚙ Configure ->
+*Sensors, outputs and thresholds* and a unit switched on at its wall panel or app is no
+longer switched straight back off: it runs like a boost to the zone's target (say 23°)
+and then stops. This works in any mode, including Off. Switch it off by hand and the
+driver leaves it off until the room is a full deadband from the target again (in Off
+mode it simply stays off). Only Cool and Heat are followed (and Auto, when the room
+temperature is known); Dry and Fan-only are still switched off. The run is capped at
+3 hours, and the tank guard overrides it.
+
 ## Target and deadband
 
 The **deadband** is the full distance from the target, in whole degrees. Target 23°,

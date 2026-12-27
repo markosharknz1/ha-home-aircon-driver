@@ -858,3 +858,90 @@ def test_protection_can_be_switched_off():
     h.states.set("sensor.room", 26.0)
     run(z.async_evaluate())
     assert z.status == "cooling"
+
+
+# ---- follow a unit switched on / off by hand ----
+def _manual_zone(h, room=25.0, mode="off", **extra):
+    h.states.set("sensor.room", room)
+    h.states.set("climate.ac", "off", dict(AC))
+    z = zone(h, follow_manual=True, **extra)
+    z.mode, z.target, z.deadband = mode, 23.0, 2.0
+    run(z.async_evaluate())
+    assert z.action == "idle"
+    return z
+
+
+def test_unit_switched_on_by_hand_runs_to_target_then_stops():
+    h = make_hass()
+    z = _manual_zone(h)
+    h.states.set("climate.ac", "cool", dict(AC))          # someone presses the wall panel
+    h.services.calls.clear()
+    run(z.async_evaluate())
+    assert z.status == "override_cool" and z.override["target"] == 23.0 and z.override["manual"]
+    assert z.reason.startswith("Switched on by hand: cooling to 23")
+    assert not any(c[1] == "set_hvac_mode" for c in h.services.calls)   # not switched back off
+    h.states.set("sensor.room", 23.0)                       # target reached
+    h.services.calls.clear()
+    run(z.async_evaluate())
+    assert z.override is None and z.action == "idle"
+    assert ("climate", "set_hvac_mode", {"entity_id": "climate.ac", "hvac_mode": "off"}) in h.services.calls
+
+
+def test_hand_switch_on_is_ignored_unless_the_option_is_on():
+    h = make_hass()
+    h.states.set("sensor.room", 25.0)
+    h.states.set("climate.ac", "off", dict(AC))
+    z = zone(h)
+    z.mode, z.target = "off", 23.0
+    run(z.async_evaluate())
+    h.states.set("climate.ac", "cool", dict(AC))
+    run(z.async_evaluate())
+    assert z.override is None and z.action == "idle" and z.status == "off"
+
+
+def test_unit_switched_off_by_hand_cancels_the_run_and_stays_off():
+    h = make_hass()
+    z = _manual_zone(h)
+    h.states.set("climate.ac", "cool", dict(AC))
+    run(z.async_evaluate())
+    assert z.override is not None
+    h.states.set("climate.ac", "off", dict(AC))            # ...and off again by hand
+    h.services.calls.clear()
+    run(z.async_evaluate())
+    assert z.override is None and z.action == "idle" and z.status == "off"
+    assert not any(c[1] == "set_hvac_mode" for c in h.services.calls)
+
+
+def test_hand_off_during_normal_cooling_waits_for_the_deadband():
+    h = make_hass()
+    h.states.set("sensor.room", 26.0)
+    h.states.set("climate.ac", "off", dict(AC))
+    z = zone(h, follow_manual=True, min_rest_min=0, min_run_min=0)
+    z.mode, z.target, z.deadband = "cool", 23.0, 2.0
+    run(z.async_evaluate())
+    assert z.status == "cooling"
+    h.states.set("climate.ac", "cool", dict(AC))           # the unit obeys the driver
+    h.states.set("sensor.room", 24.0)
+    run(z.async_evaluate())
+    assert z.status == "cooling" and z.override is None    # the driver's own start is not "by hand"
+    h.states.set("climate.ac", "off", dict(AC))            # switched off at the wall, room still 24
+    h.services.calls.clear()
+    run(z.async_evaluate())
+    assert z.action == "idle" and z.status == "idle"
+    assert not any(c[1] == "set_hvac_mode" for c in h.services.calls)
+    h.states.set("sensor.room", 25.0)                       # a full deadband away again
+    run(z.async_evaluate())
+    assert z.status == "cooling"
+
+
+def test_tank_guard_beats_a_hand_switch_and_manual_flag_survives_restore():
+    h = make_hass()
+    z = _manual_zone(h)
+    h.states.set("climate.ac", "cool", dict(AC))
+    run(z.async_evaluate())
+    until = z.override["until"]
+    run(z.async_set_guard("g1", LEVEL_CRITICAL, 22.0, 20.0))
+    assert z.status == "guard_critical"
+    z2 = zone(make_hass())
+    z2.restore_override({"kind": "cool", "target": 23.0, "until": until, "manual": True})
+    assert z2.override["manual"] is True

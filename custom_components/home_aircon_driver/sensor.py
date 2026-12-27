@@ -94,7 +94,7 @@ class ZoneOverride(AirconEntity, SensorEntity, RestoreEntity):
             a = last.attributes
             try:
                 self.ctrl.restore_override(
-                    {"kind": last.state, "target": a.get("target"), "until": float(a.get("until_ts", 0))}
+                    {"kind": last.state, "target": a.get("target"), "until": float(a.get("until_ts", 0)), "manual": a.get("manual")}
                 )
             except (TypeError, ValueError):
                 pass
@@ -113,6 +113,7 @@ class ZoneOverride(AirconEntity, SensorEntity, RestoreEntity):
 
         return {
             "target": ov["target"],
+            "manual": bool(ov.get("manual")),
             "until_ts": ov["until"],
             "until": datetime.fromtimestamp(ov["until"], tz=timezone.utc).isoformat(),
         }
