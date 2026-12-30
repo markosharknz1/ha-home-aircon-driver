@@ -125,6 +125,23 @@ def test_unit_fallback_when_sensors_silent():
     h.states.set("sensor.room", 25.0, age_s=99999)  # sensor goes quiet
     run(z.async_evaluate())
     assert z.temp_source == "unit_fallback" and z.status == "cooling"
+    assert z.temperature == 25.0                  # the unit's 26 corrected by the learned -1
+    assert "aircon's own reading" in z.reason
+
+
+def test_unit_fallback_is_corrected_so_a_cold_unit_does_not_start_heating():
+    """Kitchen 24, unit reads 3 colder. Auto, target 23, deadband 3 heats at 20."""
+    h = make_hass()
+    h.states.set("sensor.room", 24.0)
+    h.states.set("climate.ac", "off", {**AC, "current_temperature": 21.0})
+    z = zone(h)
+    z.mode, z.target, z.deadband = "auto", 23.0, 3.0
+    run(z.async_evaluate())
+    h.states.set("sensor.room", 24.0, age_s=99999)   # sensor goes quiet
+    h.states.set("climate.ac", "off", {**AC, "current_temperature": 19.5})
+    run(z.async_evaluate())
+    assert z.temp_source == "unit_fallback" and z.temperature == 22.5
+    assert z.action == "idle"                        # uncorrected 19.5 would have started heating
 
 
 def test_unit_fallback_rejects_an_implausible_reading():

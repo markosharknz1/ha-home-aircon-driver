@@ -305,6 +305,7 @@ class ZoneController(_Base):
         self.mode_changed_at: float | None = None
         self.blind = False  # True while running on the unit's own thermostat with no usable sensor
         self._last_good: tuple[float, float] | None = None  # (temp, when) from the real sensors
+        self._unit_offset: float | None = None  # room sensors minus the unit's own reading, learned while both work
         self.eff_mode = "off"      # mode actually in force (boost > program > manual)
         self.eff_target = DEFAULT_TARGET  # target actually in force
         self.last_error: str | None = None
@@ -577,12 +578,33 @@ class ZoneController(_Base):
         default_min = float(self.cfg.get(CONF_SENSOR_MAX_AGE, DEFAULT_SENSOR_MAX_AGE))
         max_age = default_min * 60
         t = average_fresh(await self._readings(self.sensors, default_min), now, max_age)
+        unit = self._unit_reading(now, max_age)
         if t is not None:
             self._last_good = (t, now)
+            # Learn how far the unit's own reading sits from the room sensors
+            # (a ducted return can read a few degrees off), smoothed so one odd
+            # sample while the unit is running does not swing it.
+            if unit is not None:
+                gap = t - unit
+                self._unit_offset = gap if self._unit_offset is None else self._unit_offset * 0.8 + gap * 0.2
             return t, "sensors"
         # Fallback: the units' own readings. A ducted return sensor can read the
         # hot roof space (38 C in a 28 C house), so only trust the unit while it
         # agrees with the last good sensor reading; otherwise report "lost".
+        # The unit is corrected by the gap learned while the sensors worked, so
+        # a unit that reads 3 C cold does not make the zone think it is 3 C colder.
+        good, off = self._last_good, self._unit_offset
+        if unit is None or good is None or off is None:
+            return None, "none"  # no trustworthy baseline: better blind than wrong
+        if abs(off) > FALLBACK_MAX_DEVIATION or now - good[1] > FALLBACK_MAX_AGE_S:
+            return None, "none"
+        t = round(unit + off, 1)
+        if abs(t - good[0]) > FALLBACK_MAX_DEVIATION:
+            return None, "none"
+        return t, "unit_fallback"
+
+    def _unit_reading(self, now: float, max_age: float) -> float | None:
+        """Average of the aircon units' own temperature readings."""
         units = []
         for eid in self.climates:
             st = self.hass.states.get(eid)
@@ -590,13 +612,7 @@ class ZoneController(_Base):
                 units.append((float(st.attributes.get("current_temperature")), now))  # type: ignore[union-attr, arg-type]
             except (TypeError, ValueError, AttributeError):
                 pass
-        t = average_fresh(units, now, max_age)
-        if t is None:
-            return None, "none"
-        good = self._last_good
-        if good is not None and now - good[1] <= FALLBACK_MAX_AGE_S and abs(t - good[0]) <= FALLBACK_MAX_DEVIATION:
-            return t, "unit_fallback"
-        return None, "none"  # no trustworthy baseline: better blind than wrong
+        return average_fresh(units, now, max_age)
 
     async def async_evaluate(self) -> None:
         """One decision pass. Never raises: an error is logged and kept in
@@ -693,6 +709,8 @@ class ZoneController(_Base):
                 self.deadband, self.hold, self.hold_left, source, self._mode_since(),
                 bool(self.override and self.override.get("manual")),
             )
+            if self.temp_source == "unit_fallback" and self.reason:
+                self.reason += " Room sensor is silent, so this is the aircon's own reading, corrected."
         except Exception:  # noqa: BLE001 - an explanation must never break control
             _LOGGER.exception("Zone %s: could not build the reason text", self.slug)
             self.reason = None
