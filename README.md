@@ -110,12 +110,14 @@ including the tank guard.
 
 ## Switching the unit off by hand
 
-Off means off. If the driver is running a unit and you switch that unit off yourself
-(its wall panel, its app, or its own card in Home Assistant), the zone stops and stays
-off: status *Off - switched off by hand*. It stays that way, across restarts, until you
-pick a mode on the driver card (tapping the mode already selected is enough), start a
-*Cool to / Heat to*, or switch the unit on again. Programs and seasons do not restart
-it. Only the tank guard overrides it.
+If the driver is running a unit and you switch that unit off yourself (its wall panel,
+its app, or its own card in Home Assistant), the driver leaves it off for **30 minutes**:
+status *Paused - switched off by hand*. Then normal control resumes from idle, so with
+target 23° and deadband 3° cooling restarts only if the room is 26° or warmer; otherwise
+it stays off. Change the time under ⚙ Configure -> *Sensors, outputs and thresholds*
+(0 = no pause). Picking a mode on the driver card (tapping the selected one is enough),
+a *Cool to / Heat to*, or switching the unit on again ends the pause early. The tank
+guard overrides it. To keep a zone off for good, set its mode to Off.
 
 ## Switching the unit on by hand
 

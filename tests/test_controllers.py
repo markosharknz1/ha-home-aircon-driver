@@ -946,17 +946,39 @@ def _cooling_then_switched_off(h, **opts):
     return z
 
 
-def test_unit_switched_off_by_hand_stays_off_even_when_hot():
+def test_unit_switched_off_by_hand_is_left_alone_for_the_pause():
     """No option needed: off by hand is an instruction, not a fault to correct."""
     h = make_hass()
     z = _cooling_then_switched_off(h)
     assert z.status == "held_off" and z.action == "idle"
     assert z.reason.startswith("Switched off by hand at ")
-    h.states.set("sensor.room", 29.0)                       # hotter still: stays off
+    h.states.set("sensor.room", 29.0)                       # hotter still: stays off during the pause
     z._last_cmd.clear()                                     # (even once the resend window has passed)
     run(z.async_evaluate())
-    assert z.status == "held_off"
+    assert z.status == "held_off" and "min more" in z.reason and "25° or warmer" in z.reason
     assert not any(c[1] == "set_hvac_mode" and c[2]["hvac_mode"] == "cool" for c in h.services.calls)
+
+
+def test_after_the_pause_cooling_restarts_only_past_the_deadband():
+    h = make_hass()
+    z = _cooling_then_switched_off(h)                       # target 23, deadband 2
+    h.states.set("sensor.room", 24.0)
+    z.held_off_at -= 31 * 60                                # the 30 minute pause is over
+    run(z.async_evaluate())
+    assert z.held_off_at is None and z.status == "idle"     # 24 < 25: stays off
+    h2 = make_hass()
+    z2 = _cooling_then_switched_off(h2)
+    z2.held_off_at -= 29 * 60                               # not yet
+    run(z2.async_evaluate())
+    assert z2.status == "held_off"
+    z2.held_off_at -= 2 * 60                                # room is still 26 >= 25
+    run(z2.async_evaluate())
+    assert z2.status == "cooling"
+    h3 = make_hass()
+    z3 = _cooling_then_switched_off(h3, hand_off_min=120)   # the pause is adjustable
+    z3.held_off_at -= 60 * 60
+    run(z3.async_evaluate())
+    assert z3.status == "held_off"
 
 
 def test_picking_a_mode_or_a_boost_or_switching_on_ends_the_hold():

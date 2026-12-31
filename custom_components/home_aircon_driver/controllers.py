@@ -25,6 +25,8 @@ from .const import (
     CONF_CLIMATES,
     CONF_BLIND_RUN,
     CONF_FOLLOW_MANUAL,
+    CONF_HAND_OFF_MIN,
+    DEFAULT_HAND_OFF_MIN,
     CONF_MIN_REST,
     CONF_MIN_RUN,
     DEFAULT_MIN_REST,
@@ -358,7 +360,7 @@ class ZoneController(_Base):
         self._guards: dict[str, tuple[int, float, float]] = {}
         self._last_cmd: dict[str, tuple[str, float, float]] = {}
         self._expect: dict[str, tuple[str, float]] = {}  # eid -> (mode asked for, first asked at)
-        self.held_off_at: float | None = None  # set when the unit was switched off by hand; stays off until the user says otherwise
+        self.held_off_at: float | None = None  # set when the unit was switched off by hand; left alone for the pause
         self._seen: dict[str, str | None] = {}  # eid -> unit state at the last pass (spots a hand switch)
         # Active one-shot "cool to X" / "heat to X": kind, target, until (epoch s)
         self.override: dict | None = None
@@ -551,9 +553,10 @@ class ZoneController(_Base):
     def _manual_change(self, temp: float | None, target: float, level: int, now: float) -> None:
         """Spot an aircon unit switched on or off by hand (wall panel, app).
 
-        Off by hand -> always respected: the zone is held off until the user
-        picks a mode, starts a boost or switches the unit on again. Only the
-        tank guard overrides it.
+        Off by hand -> respected: the zone is left off for the pause (30 min by
+        default), then normal control resumes from idle, so it restarts only if
+        the room is a full deadband from the target. Picking a mode, a boost or
+        switching the unit on ends the pause early; the tank guard overrides it.
         On by hand -> ends a hold; with the follow option it then runs like a
         boost to the target in force and stops.
         A change is "by hand" only when it goes against what the driver last
@@ -696,6 +699,9 @@ class ZoneController(_Base):
         target = src["target"] if src else self.target
         self.eff_mode = mode
         self._manual_change(temp, target, level, now)
+        pause_s = float(self.cfg.get(CONF_HAND_OFF_MIN, DEFAULT_HAND_OFF_MIN)) * 60
+        if self.held_off_at is not None and now - self.held_off_at >= pause_s:
+            self.held_off_at = None  # pause over: decide afresh from idle
         prev = self.action
         if level >= LEVEL_WARN:
             sp = min((g[2] if g[0] == LEVEL_CRITICAL else g[1]) for g in self._guards.values())
@@ -765,9 +771,15 @@ class ZoneController(_Base):
                 bool(self.override and self.override.get("manual")),
             )
             if self.status == "held_off":
+                left = max(0.0, pause_s - (now - (self.held_off_at or now)))
+                edge = {
+                    "cool": f"cooling restarts only if it is {round(target + self.deadband)}° or warmer",
+                    "heat": f"heating restarts only if it is {round(target - self.deadband)}° or cooler",
+                    "auto": f"it restarts only at {round(target + self.deadband)}° or warmer, or {round(target - self.deadband)}° or cooler",
+                }.get(mode, "the zone stays off (mode is Off)")
                 self.reason = (
-                    f"Switched off by hand at {self._clock(self.held_off_at)}. Staying off until you "
-                    "pick a mode, start a boost or switch the unit on again."
+                    f"Switched off by hand at {self._clock(self.held_off_at)}. Left alone for about "
+                    f"{max(1, round(left / 60))} min more; then {edge}."
                 )
             if self.status == "sensor_lost" and self.blind_hold and self._last_good:
                 self.reason = (
