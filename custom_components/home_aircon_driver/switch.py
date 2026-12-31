@@ -37,6 +37,17 @@ class ProgramsSwitch(AirconEntity, SwitchEntity, RestoreEntity):
     def is_on(self) -> bool:
         return self.ctrl.programs_enabled
 
+    @property
+    def extra_state_attributes(self) -> dict:
+        # The card lists each program and shows / edits its schedule's times.
+        return {
+            "programs": [
+                {"slot": p["slot"], "schedule": p["schedule"], "mode": p["mode"],
+                 "target": p["target"], "months": p["months"]}
+                for p in self.ctrl.programs
+            ]
+        }
+
     async def async_added_to_hass(self) -> None:
         await super().async_added_to_hass()
         last = await self.async_get_last_state()

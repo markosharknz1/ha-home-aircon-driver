@@ -1,0 +1,98 @@
+<!doctype html>
+<!-- Stand-alone test page for the card: a fake Home Assistant with one zone,
+     two programs and their schedule helpers. Serve the repo root and open
+     /tests/frontend/card_test.html. window.T holds the fake and its call log. -->
+<html>
+<head>
+<meta charset="utf-8">
+<title>Home Aircon card test</title>
+<style>
+  body { font-family: Roboto, Arial, sans-serif; background:#fafafa; margin:16px;
+    --primary-text-color:#212121; --secondary-text-color:#727272; --divider-color:#e0e0e0;
+    --secondary-background-color:#e5e5e5; --card-background-color:#fff; --primary-color:#03a9f4; }
+  ha-card { display:block; background:#fff; border-radius:12px; box-shadow:0 1px 3px rgba(0,0,0,.2); }
+  #host { max-width:520px; }
+</style>
+</head>
+<body>
+<div id="host"></div>
+<script>
+  customElements.define("ha-card", class extends HTMLElement {});
+</script>
+<script src="/custom_components/home_aircon_driver/lovelace/home-aircon-card.js"></script>
+<script>
+  const st = (state, attributes = {}) => ({ state: String(state), attributes });
+  const ents = {};
+  const reg = (id) => { ents[id] = { entity_id: id, platform: "home_aircon_driver", device_id: "dev1" }; };
+  ["sensor.house_temperature", "sensor.house_status", "sensor.house_override", "binary_sensor.house_dropout",
+   "select.house_mode", "number.house_target", "number.house_deadband", "switch.house_programs"].forEach(reg);
+
+  const T = (window.T = {
+    calls: [],
+    failNext: null,
+    schedules: [
+      { id: "winter_mornings", name: "Winter mornings",
+        monday: [{ from: "06:00:00", to: "08:00:00" }, { from: "17:00:00", to: "22:00:00" }],
+        tuesday: [{ from: "06:00:00", to: "08:00:00" }, { from: "17:00:00", to: "22:00:00" }],
+        wednesday: [{ from: "06:00:00", to: "08:00:00" }, { from: "17:00:00", to: "22:00:00" }],
+        thursday: [{ from: "06:00:00", to: "08:00:00" }, { from: "17:00:00", to: "22:00:00" }],
+        friday: [{ from: "06:00:00", to: "08:00:00" }, { from: "17:00:00", to: "22:00:00" }],
+        saturday: [{ from: "08:00:00", to: "24:00:00" }], sunday: [] },
+      { id: "summer_days", name: "Summer days", icon: "mdi:sun",
+        monday: [], tuesday: [], wednesday: [], thursday: [], friday: [],
+        saturday: [{ from: "12:00:00", to: "18:00:00", data: { note: "keep" } }],
+        sunday: [{ from: "12:00:00", to: "18:00:00" }] },
+    ],
+  });
+  const unique = { "schedule.winter_mornings": "winter_mornings", "schedule.summer_days": "summer_days" };
+
+  const hass = {
+    user: { is_admin: !/[?&]user=1/.test(location.search) },
+    entities: ents,
+    devices: { dev1: { name: "HouseAircon" } },
+    states: {
+      "sensor.house_temperature": st("23.4"),
+      "sensor.house_status": st("idle", { reason: "Idle: 23.4° now. Cooling starts at 26°." }),
+      "sensor.house_override": st("none"),
+      "binary_sensor.house_dropout": st("off"),
+      "select.house_mode": st("cool"),
+      "number.house_target": st("23"),
+      "number.house_deadband": st("3"),
+      "switch.house_programs": st("on", { programs: [
+        { slot: 1, schedule: "schedule.winter_mornings", mode: "heat", target: 21, months: [6, 7, 8] },
+        { slot: 2, schedule: "schedule.summer_days", mode: "cool", target: 24, months: [] },
+        { slot: 3, schedule: "schedule.from_yaml", mode: "cool", target: 25, months: [1] },
+      ] }),
+      "schedule.winter_mornings": st("off", { friendly_name: "Winter mornings" }),
+      "schedule.summer_days": st("on", { friendly_name: "Summer days" }),
+      "schedule.from_yaml": st("off", { friendly_name: "From YAML" }),
+    },
+    callService: async (d, s, data) => { T.calls.push(["service", d, s, data]); },
+    callWS: async (msg) => {
+      T.calls.push(["ws", JSON.parse(JSON.stringify(msg))]);
+      if (msg.type === "schedule/list") return JSON.parse(JSON.stringify(T.schedules));
+      if (msg.type === "config/entity_registry/get") {
+        if (!unique[msg.entity_id]) throw new Error("Entity not found");
+        return { entity_id: msg.entity_id, unique_id: unique[msg.entity_id] };
+      }
+      if (msg.type === "schedule/update") {
+        if (T.failNext) { const m = T.failNext; T.failNext = null; throw new Error(m); }
+        const item = T.schedules.find((s) => s.id === msg.schedule_id);
+        if (!item) throw new Error("Unable to find schedule_id " + msg.schedule_id);
+        if (!msg.name) throw new Error("required key not provided @ data['name']");
+        const { type, schedule_id, ...rest } = msg;
+        Object.assign(item, rest);
+        return JSON.parse(JSON.stringify(item));
+      }
+      throw new Error("unknown command " + msg.type);
+    },
+  };
+  const card = (window.card = document.createElement("home-aircon-card"));
+  card.setConfig({});
+  card.hass = hass;
+  document.getElementById("host").appendChild(card);
+  T.hass = hass;
+  T.push = () => { card.hass = { ...hass, states: { ...hass.states } }; };
+</script>
+</body>
+</html>

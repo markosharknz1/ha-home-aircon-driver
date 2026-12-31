@@ -131,6 +131,81 @@ function monthsLabel(ms) {
   return [...set].sort((a, b) => a - b).map((m) => MONTH_NAMES[m]).join(", ");
 }
 
+// ---- program times (Home Assistant schedule helpers) ------------------
+const DAYS = ["monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday"];
+const DAY_SHORT = { monday: "Mon", tuesday: "Tue", wednesday: "Wed", thursday: "Thu", friday: "Fri", saturday: "Sat", sunday: "Sun" };
+const hm = (s) => String(s || "").slice(0, 5); // "06:00:00" -> "06:00"
+const toMin = (s) => {
+  const [h, m] = hm(s).split(":").map(Number);
+  return h * 60 + m;
+};
+const fromMin = (n) => String(Math.floor(n / 60)).padStart(2, "0") + ":" + String(n % 60).padStart(2, "0");
+// An end time of 00:00 in the editor means the end of the day (stored as 24:00).
+const endMin = (s) => (toMin(s) === 0 ? 1440 : toMin(s));
+function clock(s) {
+  const t = hm(s);
+  if (t === "24:00") return "midnight";
+  const [h, m] = t.split(":").map(Number);
+  return new Date(2000, 0, 1, h, m).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+}
+const blocksText = (blocks) => blocks.map((b) => `${clock(b.from)}–${clock(b.to)}`).join(" · ");
+// {monday:[{from,to}],...} -> [["Mon–Fri", "6:00 am–8:00 am"], ["Sat–Sun", "no times"]]
+function weekSummary(days) {
+  const key = (d) => JSON.stringify((days[d] || []).map((b) => [hm(b.from), hm(b.to)]));
+  const out = [];
+  let i = 0;
+  while (i < 7) {
+    let j = i;
+    while (j + 1 < 7 && key(DAYS[j + 1]) === key(DAYS[i])) j++;
+    const label = i === 0 && j === 6 ? "Every day" : i === j ? DAY_SHORT[DAYS[i]] : DAY_SHORT[DAYS[i]] + "–" + DAY_SHORT[DAYS[j]];
+    const blocks = days[DAYS[i]] || [];
+    out.push([label, blocks.length ? blocksText(blocks) : "no times"]);
+    i = j + 1;
+  }
+  return out;
+}
+// Stored schedule -> editor copy ("HH:MM", end of day shown as 00:00).
+function toEditDays(item) {
+  const out = {};
+  for (const d of DAYS) {
+    out[d] = ((item && item[d]) || []).map((b) => {
+      const e = { from: hm(b.from), to: hm(b.to) === "24:00" ? "00:00" : hm(b.to) };
+      if (b.data) e.data = b.data;
+      return e;
+    });
+  }
+  return out;
+}
+// Returns a message for the first problem, or null when the week is valid.
+function validateDays(days) {
+  for (const d of DAYS) {
+    const blocks = [...(days[d] || [])];
+    for (const b of blocks) {
+      if (!/^\d\d:\d\d$/.test(b.from || "") || !/^\d\d:\d\d$/.test(b.to || "")) return `${DAY_SHORT[d]}: fill in both times.`;
+      if (toMin(b.from) >= endMin(b.to)) return `${DAY_SHORT[d]}: the end time must be after the start time.`;
+    }
+    blocks.sort((a, b) => toMin(a.from) - toMin(b.from));
+    for (let i = 1; i < blocks.length; i++) {
+      if (toMin(blocks[i].from) < endMin(blocks[i - 1].to)) return `${DAY_SHORT[d]}: two time blocks overlap.`;
+    }
+  }
+  return null;
+}
+// Editor copy -> what schedule/update expects.
+function toStorageDays(days) {
+  const out = {};
+  for (const d of DAYS) {
+    out[d] = [...(days[d] || [])]
+      .sort((a, b) => toMin(a.from) - toMin(b.from))
+      .map((b) => {
+        const e = { from: b.from + ":00", to: endMin(b.to) === 1440 ? "24:00:00" : b.to + ":00" };
+        if (b.data) e.data = b.data;
+        return e;
+      });
+  }
+  return out;
+}
+
 class HomeAirconCard extends HTMLElement {
   constructor() {
     super();
@@ -142,7 +217,9 @@ class HomeAirconCard extends HTMLElement {
     this.shadowRoot.addEventListener("click", (ev) => this._onClick(ev));
     this.shadowRoot.addEventListener("change", (ev) => {
       if (this._repair && ev.target.matches && ev.target.matches("select.pick")) this._repair.choice = ev.target.value;
+      if (ev.target.matches && ev.target.matches("input.tm")) this._onTime(ev.target);
     });
+    this._sched = null; // {loading, error, byEntity: {schedule entity -> stored schedule | null}}
     this._repair = null; // {old, choice, error} while picking a replacement
   }
 
@@ -178,8 +255,8 @@ class HomeAirconCard extends HTMLElement {
       .flatMap((z) => this._dampers(z))
       .map((id) => (hass.states[id] ? hass.states[id].state : "-"))
       .join("");
-    sig += "#" + dsig + zones.map((z) => { const p = hass.states["switch." + z.slug + "_programs"]; const st = hass.states[z.e.status]; return (p ? p.state : "") + JSON.stringify((st && st.attributes.program) || "") + JSON.stringify((st && st.attributes.season) || "") + ((hass.states["switch." + z.slug + "_seasons"] || {}).state || "") + ((hass.states["number." + z.slug + "_summer_target"] || {}).state || "") + ((hass.states["number." + z.slug + "_winter_target"] || {}).state || "") + ((hass.states["number." + z.slug + "_shoulder_target"] || {}).state || ""); }).join("");
-    if (sig !== this._sig && !this._repair) {
+    sig += "#" + dsig + zones.map((z) => { const p = hass.states["switch." + z.slug + "_programs"]; const st = hass.states[z.e.status]; return (p ? p.state + JSON.stringify(p.attributes.programs || "") : "") + JSON.stringify((st && st.attributes.program) || "") + JSON.stringify((st && st.attributes.season) || "") + ((hass.states["switch." + z.slug + "_seasons"] || {}).state || "") + ((hass.states["number." + z.slug + "_summer_target"] || {}).state || "") + ((hass.states["number." + z.slug + "_winter_target"] || {}).state || "") + ((hass.states["number." + z.slug + "_shoulder_target"] || {}).state || ""); }).join("");
+    if (sig !== this._sig && !this._busy()) {
       this._sig = sig;
       this._render();
     }
@@ -188,11 +265,149 @@ class HomeAirconCard extends HTMLElement {
   connectedCallback() {
     // Remaining-time labels tick locally; no polling of HA.
     this._timer = setInterval(() => {
-      if (this._hasOverride && !this._repair) this._render();
+      if (this._hasOverride && !this._busy()) this._render();
     }, 30000);
   }
   disconnectedCallback() {
     clearInterval(this._timer);
+  }
+
+  // True while a picker or the times editor is open: a redraw would wipe what is being typed.
+  _busy() {
+    return !!this._repair || Object.values(this._ui).some((u) => u.edit);
+  }
+
+  // ---- program times -------------------------------------------------
+  _programs(z) {
+    const sw = this._state("switch." + z.slug + "_programs");
+    return (sw && sw.attributes.programs) || [];
+  }
+
+  // Load the weekly times of every schedule helper the zones' programs use.
+  async _fetchSched() {
+    const s = (this._sched = this._sched || { byEntity: {} });
+    if (s.loading) return;
+    s.loading = true;
+    s.error = null;
+    try {
+      const items = await this._hass.callWS({ type: "schedule/list" });
+      const wanted = new Set((this._found.zones || []).flatMap((z) => this._programs(z).map((p) => p.schedule)));
+      for (const eid of wanted) {
+        let item = null;
+        try {
+          const reg = await this._hass.callWS({ type: "config/entity_registry/get", entity_id: eid });
+          item = items.find((it) => it.id === reg.unique_id) || null;
+        } catch (err) {
+          item = null; // not in the registry: a YAML schedule, which cannot be edited from here
+        }
+        if (!item) {
+          const st = this._state(eid);
+          const name = st && st.attributes.friendly_name;
+          const same = items.filter((it) => it.name === name);
+          if (name && same.length === 1) item = same[0];
+        }
+        s.byEntity[eid] = item;
+      }
+      s.at = Date.now();
+    } catch (err) {
+      s.error = String((err && err.message) || err);
+    }
+    s.loading = false;
+    this._render();
+  }
+
+  _onTime(el) {
+    const u = this._ui[el.dataset.slug];
+    const b = u && u.edit && (u.edit.days[el.dataset.day] || [])[parseInt(el.dataset.i, 10)];
+    if (b) b[el.dataset.k] = el.value;
+  }
+
+  // Copy whatever is in the time boxes into the edit state before a redraw.
+  _syncTimes() {
+    this.shadowRoot.querySelectorAll("input.tm").forEach((el) => this._onTime(el));
+  }
+
+  async _saveSched(u) {
+    const e = u.edit;
+    this._syncTimes();
+    e.error = validateDays(e.days);
+    const item = this._sched && this._sched.byEntity[e.eid];
+    if (!e.error && !item) e.error = "This schedule can't be edited from here.";
+    if (e.error) {
+      this._render();
+      return;
+    }
+    e.saving = true;
+    this._render();
+    try {
+      const msg = { type: "schedule/update", schedule_id: item.id, name: item.name, ...toStorageDays(e.days) };
+      if (item.icon) msg.icon = item.icon;
+      const res = await this._hass.callWS(msg);
+      this._sched.byEntity[e.eid] = { ...item, ...toStorageDays(e.days), ...(res || {}) };
+      u.edit = null;
+      this._sig = "";
+    } catch (err) {
+      e.saving = false;
+      e.error = "Home Assistant did not save it: " + String((err && err.message) || err);
+    }
+    this._render();
+  }
+
+  _programsHtml(z) {
+    const u = this._u(z.slug);
+    const progs = this._programs(z);
+    const sw = this._state("switch." + z.slug + "_programs");
+    if (!progs.length) {
+      return `<div class="panel progs"><span class="hint">No programs yet. Add one under Settings → Devices &amp; services → Home Aircon Driver → ⚙ Configure → Scheduled programs. A program needs a Schedule helper for its times.</span></div>`;
+    }
+    const s = this._sched;
+    if (!s || (s.loading && !s.at)) return `<div class="panel progs"><span class="hint">Loading program times…</span></div>`;
+    if (s.error) return `<div class="panel progs"><span class="hint">Program times unavailable: ${esc(s.error)}</span></div>`;
+    const admin = this._hass.user && this._hass.user.is_admin;
+    const off = sw && sw.state !== "on" ? `<div class="hint">Programs are switched off, so none of these are in use.</div>` : "";
+    const body = progs
+      .map((p) => {
+        const st = this._state(p.schedule);
+        const item = s.byEntity[p.schedule];
+        const sname = (item && item.name) || (st && st.attributes.friendly_name) || p.schedule;
+        const modeL = { heat: "Heat to", cool: "Cool to", auto: "Auto at", off: "Off" }[p.mode] || p.mode;
+        const head = `<b>${esc(modeL)}${p.mode === "off" ? "" : " " + fmt0(parseFloat(p.target)) + "°"}</b>
+          <span class="hint">${esc(monthsLabel(p.months) || "All year")} · ${esc(sname)}${st && st.state === "on" ? " · on now" : ""}</span>`;
+        const editing = u.edit && u.edit.slot === p.slot;
+        if (editing) return `<div class="pg">${`<div class="ph">${head}</div>`}${this._editHtml(z, u.edit)}</div>`;
+        if (!st) return `<div class="pg"><div class="ph">${head}</div><div class="hint">${esc(p.schedule)} no longer exists.</div></div>`;
+        if (!item) return `<div class="pg"><div class="ph">${head}</div><div class="hint">This schedule is defined in YAML, so its times can't be shown or edited here.</div></div>`;
+        const rows = weekSummary(item)
+          .map(([d, t]) => `<div class="pr"><span class="dn">${esc(d)}</span><span class="${t === "no times" ? "hint" : ""}">${esc(t)}</span></div>`)
+          .join("");
+        const btn = admin && !u.edit ? `<button class="chip sm" data-act="p_edit" data-slug="${z.slug}" data-slot="${p.slot}">Edit times</button>` : "";
+        return `<div class="pg"><div class="ph">${head}${btn}</div>${rows}</div>`;
+      })
+      .join("");
+    return `<div class="panel progs">${off}${body}</div>`;
+  }
+
+  _editHtml(z, e) {
+    const a = (act, day, i) => `data-act="${act}" data-slug="${z.slug}" data-day="${day}"${i === undefined ? "" : ` data-i="${i}"`}`;
+    const rows = DAYS.map((d) => {
+      const blocks = (e.days[d] || [])
+        .map(
+          (b, i) => `<span class="blk">
+            <input class="tm" type="time" value="${esc(b.from)}" data-slug="${z.slug}" data-day="${d}" data-i="${i}" data-k="from" aria-label="${DAY_SHORT[d]} start">
+            –
+            <input class="tm" type="time" value="${esc(b.to)}" data-slug="${z.slug}" data-day="${d}" data-i="${i}" data-k="to" aria-label="${DAY_SHORT[d]} end">
+            <button class="x" ${a("p_del", d, i)} title="Remove this time block">✕</button></span>`
+        )
+        .join("");
+      return `<div class="pd"><span class="dn">${DAY_SHORT[d]}</span><div class="blks">${blocks || `<span class="hint">no times</span>`}
+        <span class="lnks"><button class="lnk" ${a("p_add", d)}>＋ Add time</button>
+        <button class="lnk" ${a("p_copy", d)} title="Use ${DAY_SHORT[d]}'s times for every day">Copy to all days</button></span></div></div>`;
+    }).join("");
+    return `${rows}
+      <div class="hint">An end time of 12:00 am (00:00) means the end of the day.</div>
+      ${e.error ? `<div class="err">${esc(e.error)}</div>` : ""}
+      <div class="pact"><button class="chip" data-act="p_cancel" data-slug="${z.slug}">Cancel</button>
+      <button class="go save" data-act="p_save" data-slug="${z.slug}" ${e.saving ? "disabled" : ""}>${e.saving ? "Saving…" : "Save times"}</button></div>`;
   }
 
   _dampers(z) {
@@ -346,8 +561,47 @@ class HomeAirconCard extends HTMLElement {
       case "damper":
         this._call("homeassistant", "toggle", { entity_id: el.dataset.ent });
         break;
+      case "p_edit": {
+        const p = this._programs(zone).find((x) => String(x.slot) === el.dataset.slot);
+        const item = p && this._sched && this._sched.byEntity[p.schedule];
+        if (!item) break;
+        u.edit = { slot: p.slot, eid: p.schedule, days: toEditDays(item), error: null };
+        this._render();
+        break;
+      }
+      case "p_cancel":
+        u.edit = null;
+        this._sig = "";
+        this._render();
+        break;
+      case "p_save":
+        if (u.edit && !u.edit.saving) this._saveSched(u);
+        break;
+      case "p_add":
+      case "p_del":
+      case "p_copy": {
+        if (!u.edit) break;
+        this._syncTimes();
+        const day = el.dataset.day;
+        const list = (u.edit.days[day] = u.edit.days[day] || []);
+        u.edit.error = null;
+        if (act === "p_del") list.splice(parseInt(el.dataset.i, 10), 1);
+        else if (act === "p_copy") {
+          for (const d of DAYS) if (d !== day) u.edit.days[d] = list.map((b) => ({ ...b }));
+        } else {
+          // start where the last block ends; two hours long, capped at the end of the day
+          const last = [...list].sort((x, y) => toMin(x.from) - toMin(y.from)).pop();
+          const start = last ? endMin(last.to) : 360;
+          if (start >= 1440) u.edit.error = `${DAY_SHORT[day]}: the day is already covered to midnight.`;
+          else list.push({ from: fromMin(start), to: fromMin(Math.min(start + 120, 1440) % 1440) });
+        }
+        this._render();
+        break;
+      }
       case "panel":
+        if (u.edit) break; // finish or cancel the times editor first
         u.panel = u.panel === val ? null : val;
+        if (u.panel === "programs" && (!this._sched || !this._sched.at || Date.now() - this._sched.at > 60000)) this._fetchSched();
         if (u.panel === "graph") {
           const hh = this._hist[slug];
           if (!hh || !hh.at || Date.now() - hh.at > 300000) this._fetchHist(zone);
@@ -504,6 +758,8 @@ class HomeAirconCard extends HTMLElement {
       </div>`;
     } else if (u.panel === "graph") {
       panel = this._graphHtml(z);
+    } else if (u.panel === "programs") {
+      panel = this._programsHtml(z);
     } else if (u.panel === "settings") {
       panel = `<div class="panel"><span class="lbl">Deadband</span>
         <button class="step" data-act="deadband" data-slug="${z.slug}" data-val="-1">−</button>
@@ -593,6 +849,7 @@ class HomeAirconCard extends HTMLElement {
         <button class="chip cool ${u.panel === "cool" ? "on" : ""}" data-act="panel" data-slug="${z.slug}" data-val="cool">❄️ Cool to…</button>
         <button class="chip heat ${u.panel === "heat" ? "on" : ""}" data-act="panel" data-slug="${z.slug}" data-val="heat">🔥 Heat to…</button>
         ${progBtn}
+        ${pSw ? `<button class="chip ${u.panel === "programs" ? "on" : ""}" data-act="panel" data-slug="${z.slug}" data-val="programs">🕒 Times</button>` : ""}
         ${seasonBtn}
         <button class="chip ${u.panel === "graph" ? "on" : ""}" data-act="panel" data-slug="${z.slug}" data-val="graph">📈 24h</button>
         <button class="chip ${u.panel === "settings" ? "on" : ""}" data-act="panel" data-slug="${z.slug}" data-val="settings">⚙</button>
@@ -687,6 +944,25 @@ const CSS = `
   .k.tk { background:none; border-top:2px dashed var(--secondary-text-color); height:0; border-radius:0; }
   .go { margin-left:auto; padding:7px 18px; border-radius:16px; color:#fff; font-weight:500; }
   .go.cool { background:#42a5f5; } .go.heat { background:#ff7043; }
+  .go.save { background:var(--primary-color); } .go[disabled] { opacity:.6; cursor:default; }
+  .panel.progs { display:block; }
+  .pg + .pg { margin-top:10px; padding-top:10px; border-top:1px solid var(--divider-color); }
+  .ph { display:flex; align-items:baseline; gap:8px; flex-wrap:wrap; margin-bottom:4px; }
+  .ph .chip { margin-left:auto; }
+  .pr, .pd { display:flex; gap:10px; padding:2px 0; }
+  .pd { align-items:flex-start; padding:3px 0; border-top:1px solid var(--divider-color); }
+  .dn { flex:0 0 4.6em; color:var(--secondary-text-color); }
+  .pd .dn { flex-basis:2.6em; padding-top:5px; }
+  .blks { display:flex; flex-wrap:wrap; gap:6px; align-items:center; flex:1; min-width:0; }
+  .blk { display:inline-flex; align-items:center; gap:4px; white-space:nowrap; }
+  .lnks { display:flex; gap:14px; flex-basis:100%; }
+  .lnk { background:none; padding:0; color:var(--primary-color); font-size:.85em; }
+  .tm { font:inherit; font-size:.92em; padding:2px 4px; border-radius:6px; border:1px solid var(--divider-color);
+    background:var(--secondary-background-color); color:var(--primary-text-color); }
+  .x { width:24px; height:24px; border-radius:50%; background:var(--divider-color); font-size:.8em; }
+  .chip.sm { padding:3px 10px; font-size:.85em; }
+  .err { margin-top:6px; color:var(--error-color, #ef5350); font-size:.9em; }
+  .pact { display:flex; align-items:center; gap:8px; margin-top:8px; }
 `;
 
 class HomeAirconCardEditor extends HTMLElement {

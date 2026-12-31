@@ -160,6 +160,18 @@ mornings* schedule 06:00-08:00 → heat 21° in Jun-Aug; *Summer afternoons* →
 in Dec-Feb. A per-zone **Programs** switch turns them all off. Priority: tank guard >
 cool/heat-to boost > program > the zone's own mode/target.
 
+### Seeing and changing program times on the card
+
+Tap **🕒 Times** on a zone to see each program (mode, target, months) with its weekly
+times, read from the program's Schedule helper. Administrators get **Edit times**: set
+start and end times per day, add or remove time blocks, copy one day to every day, then
+**Save times**. The card writes the change to the Schedule helper itself, so it is the
+same edit as in Settings → Helpers. An end time of 12:00 am means the end of the day.
+Programs themselves (which schedule, mode, target and months) are still set under
+⚙ Configure → *Scheduled programs*. A schedule defined in YAML cannot be shown or edited.
+These are the driver's own programs: the timers inside the AirTouch app are not visible
+to Home Assistant.
+
 ## Ducted systems (AirTouch) and room units
 
 A ducted unit with zone dampers (e.g. the AirTouch 2+ integration: one `climate`
