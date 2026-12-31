@@ -279,7 +279,8 @@ def test_program_replaces_mode_and_target_while_schedule_on():
     h.states.set("sensor.room", 18.0)
     h.states.set("climate.ac", "off", dict(AC))
     h.states.set("schedule.morning", "on", {"next_event": "2026-06-01T08:00:00+10:00"})
-    m = datetime.now().month
+    from homeassistant.util import dt as dt_util
+    m = dt_util.now().month   # the month the controller sees (HA's clock, not the PC's)
     z = zone(h, program1_schedule="schedule.morning", program1_mode="heat",
              program1_target=21, program1_months=[str(m)])
     z.mode = "off"  # manual mode off; program should still heat
@@ -962,3 +963,41 @@ def test_tank_guard_beats_a_hand_switch_and_manual_flag_survives_restore():
     z2 = zone(make_hass())
     z2.restore_override({"kind": "cool", "target": 23.0, "until": until, "manual": True})
     assert z2.override["manual"] is True
+
+
+# ---- a sensor that has only just gone quiet ----
+def _quiet_zone(h, last, mode="cool", target=25.0, deadband=2.0):
+    h.states.set("sensor.room", last)
+    h.states.set("climate.ac", "off", {**AC, "current_temperature": None})
+    z = zone(h, min_run_min=0, min_rest_min=0)
+    z.mode, z.target, z.deadband = mode, target, deadband
+    run(z.async_evaluate())
+    h.states.set("sensor.room", last, age_s=99999)      # sensor goes quiet
+    h.services.calls.clear()
+    run(z.async_evaluate())
+    return z
+
+
+def test_quiet_sensor_below_target_keeps_the_unit_off():
+    h = make_hass()
+    z = _quiet_zone(h, 23.3)                             # 23.3 in a room set to cool at 27
+    assert z.status == "sensor_lost" and z.action == "idle" and z.blind is False
+    assert not any(c[1] == "set_hvac_mode" and c[2]["hvac_mode"] == "cool" for c in h.services.calls)
+    assert "The last one was 23.3" in z.reason and "stays off" in z.reason
+
+
+def test_quiet_sensor_hands_over_to_the_unit_after_three_hours():
+    h = make_hass()
+    z = _quiet_zone(h, 23.3)
+    z._last_good = (23.3, z._last_good[1] - 3 * 3600)
+    run(z.async_evaluate())
+    assert z.status == "lost_cool" and z.blind is True
+
+
+def test_quiet_sensor_that_was_calling_for_cooling_keeps_cooling():
+    h = make_hass()
+    z = _quiet_zone(h, 28.0)                             # was already cooling (28 >= 27)
+    assert z.status == "lost_cool" and z.blind is True
+    h2 = make_hass()
+    z2 = _quiet_zone(h2, 19.0, mode="auto", target=23.0, deadband=3.0)
+    assert z2.status == "lost_heat"                      # auto: 19 <= 20 calls for heat

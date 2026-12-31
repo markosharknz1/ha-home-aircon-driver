@@ -97,6 +97,7 @@ _LOGGER = logging.getLogger(__name__)
 RESEND_AFTER_S = 300
 REFRESH_EVERY_S = 600
 FALLBACK_MAX_DEVIATION = 4.0   # a unit reading further than this from the last good sensor reading is not trusted
+BLIND_HOLD_S = 3 * 3600        # a silent sensor's last reading keeps deciding until it is this old
 FALLBACK_MAX_AGE_S = 6 * 3600  # ...and only for this long after the last good reading
 HEALTH_GRACE_S = 120      # unavailable this long before it counts as a dropout (restarts flicker)
 NO_RESPONSE_S = 180       # a unit that has not obeyed a command after this long
@@ -304,6 +305,7 @@ class ZoneController(_Base):
         self.reason: str | None = None
         self.mode_changed_at: float | None = None
         self.blind = False  # True while running on the unit's own thermostat with no usable sensor
+        self.blind_hold = False  # True while a silent sensor's last reading keeps the unit off
         self._last_good: tuple[float, float] | None = None  # (temp, when) from the real sensors
         self._unit_offset: float | None = None  # room sensors minus the unit's own reading, learned while both work
         self.eff_mode = "off"      # mode actually in force (boost > program > manual)
@@ -399,7 +401,7 @@ class ZoneController(_Base):
                 return False
         return True
 
-    def _blind_action(self, mode: str, target: float) -> str:
+    def _blind_action(self, mode: str, target: float, now: float | None = None) -> str:
         """What to do when no sensor reading is usable.
 
         Keep trying rather than sitting idle: hand the job to the aircon unit's
@@ -407,8 +409,19 @@ class ZoneController(_Base):
         itself). Needs a climate unit: a plain on/off switch has no thermostat
         and would run unchecked, so switches stay off.
         """
+        self.blind_hold = False
         if not self.cfg.get(CONF_BLIND_RUN, True) or not self.climates:
             return ACT_IDLE
+        # A sensor that has only just gone quiet still tells us something: if
+        # the room was not calling for heating/cooling at its last reading, stay
+        # off. Once that reading is 3 hours old, stop trusting it.
+        good = self._last_good
+        if good is not None and now is not None:
+            limit = float(self.cfg.get(CONF_SENSOR_MAX_AGE, DEFAULT_SENSOR_MAX_AGE)) * 60
+            if now - good[1] <= max(BLIND_HOLD_S - limit, 1800):
+                act = decide(good[0], target, self.deadband, mode, self.action)
+                self.blind_hold = act == ACT_IDLE
+                return act
         if mode == "cool":
             return ACT_COOL
         if mode == "heat":
@@ -659,7 +672,8 @@ class ZoneController(_Base):
             self.eff_mode = ov["kind"]  # type: ignore[index]
             self.status = "override_cool" if self.action == ACT_COOL else "override_heat"
         elif temp is None:
-            blind = self._blind_action(mode, target) if mode != "off" else ACT_IDLE
+            self.blind_hold = False
+            blind = self._blind_action(mode, target, now) if mode != "off" else ACT_IDLE
             if blind != ACT_IDLE:
                 self.action = blind
                 self.blind = True
@@ -709,6 +723,12 @@ class ZoneController(_Base):
                 self.deadband, self.hold, self.hold_left, source, self._mode_since(),
                 bool(self.override and self.override.get("manual")),
             )
+            if self.status == "sensor_lost" and self.blind_hold and self._last_good:
+                self.reason = (
+                    f"No sensor reading. The last one was {self._last_good[0]:.1f}°, which did not call for "
+                    f"{'heating' if mode == 'heat' else 'heating or cooling' if mode == 'auto' else 'cooling'}, "
+                    "so the unit stays off. It takes over on its own thermostat if the sensor stays silent."
+                )
             if self.temp_source == "unit_fallback" and self.reason:
                 self.reason += " Room sensor is silent, so this is the aircon's own reading, corrected."
         except Exception:  # noqa: BLE001 - an explanation must never break control

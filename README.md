@@ -50,6 +50,11 @@ it can differ from the zone target by design).
 
 ## When every sensor is lost
 
+A sensor that has only just gone quiet still counts for something: if its last reading was
+not calling for heating or cooling, the unit stays off. Only once the sensor has been
+silent for about 3 hours does the unit take over on its own thermostat. If the room was
+already being heated or cooled when the sensor dropped out, that carries on straight away.
+
 By default a zone keeps trying instead of going idle: in **Cool** (or **Heat**) mode it
 tells the aircon unit to cool (or heat) to your target and lets the **unit's own
 thermostat** do the stopping. In **Auto** it picks the direction from the last good
