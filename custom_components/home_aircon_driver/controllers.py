@@ -127,6 +127,27 @@ def device_siblings(hass: HomeAssistant, entity_id: str) -> list[str]:
         return []
 
 
+def radio_last_seen(hass: HomeAssistant, entity_id: str) -> float | None:
+    """When the Zigbee radio last heard the sensor's device (ZHA only), or None.
+
+    A battery sensor checks in with the coordinator every few minutes even when
+    none of its values change, and ZHA records that time. It is the only real
+    proof of life for a sensor in a steady room.
+    """
+    try:
+        from homeassistant.helpers import entity_registry as er
+
+        ent = er.async_get(hass).async_get(entity_id)
+        if ent is None or ent.platform != "zha" or not ent.device_id:
+            return None
+        from homeassistant.components.zha.helpers import async_get_zha_device_proxy
+
+        seen = async_get_zha_device_proxy(hass, ent.device_id).device.last_seen
+        return float(seen) if seen else None
+    except Exception:  # noqa: BLE001 - not ZHA, ZHA not loaded, or its internals changed
+        return None
+
+
 def last_heard(hass: HomeAssistant, entity_id: str) -> float | None:
     """When the sensor's DEVICE was last heard from (epoch seconds).
 
@@ -141,6 +162,9 @@ def last_heard(hass: HomeAssistant, entity_id: str) -> float | None:
     best = (getattr(st, "last_reported", None) or st.last_updated).timestamp()
     if st.state in ("unavailable", "unknown"):
         return best
+    radio = radio_last_seen(hass, entity_id)
+    if radio is not None:
+        best = max(best, radio)
     for other in device_siblings(hass, entity_id):
         o = hass.states.get(other)
         if o is None or o.state in ("unavailable", "unknown"):

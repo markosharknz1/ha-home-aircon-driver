@@ -1090,3 +1090,31 @@ def test_whole_device_silent_is_still_a_dropout(monkeypatch):
     run(z.async_evaluate())
     assert z.temp_source != "sensors"
     assert [p["kind"] for p in z.problems if p["entity"] == "sensor.room"] == ["silent"]
+
+
+def test_zha_radio_last_seen_keeps_a_flat_sensor_alive(monkeypatch):
+    """Temperature and humidity both flat for hours, but the radio heard the device 2 minutes ago."""
+    from custom_components.home_aircon_driver import controllers
+    _one_device(monkeypatch)
+    heard = {"at": time.time() - 120}
+    monkeypatch.setattr(controllers, "radio_last_seen", lambda hass, eid: heard["at"] if eid == "sensor.room" else None)
+    h = make_hass()
+    h.states.set("sensor.room", 22.7, age_s=3 * 3600)
+    h.states.set("sensor.room_humidity", 50.2, age_s=3 * 3600)
+    h.states.set("climate.ac", "off", dict(AC))
+    z = zone(h)
+    z.mode, z.target = "auto", 23.0
+    run(z.async_evaluate())
+    assert z.temp_source == "sensors" and z.temperature == 22.7 and z.problems == []
+    heard["at"] = time.time() - 3 * 3600                     # the radio has not heard it either
+    run(z.async_evaluate())
+    assert [p["kind"] for p in z.problems] == ["silent"]
+    h.states.set("sensor.room", "unavailable")               # an old radio time never revives a dead entity
+    heard["at"] = time.time()
+    run(z.async_evaluate())
+    assert z.temp_source != "sensors"
+
+
+def test_radio_last_seen_is_none_without_zha():
+    from custom_components.home_aircon_driver.controllers import radio_last_seen
+    assert radio_last_seen(make_hass(), "sensor.room") is None
