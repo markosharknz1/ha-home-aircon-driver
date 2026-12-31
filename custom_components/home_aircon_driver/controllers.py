@@ -358,6 +358,7 @@ class ZoneController(_Base):
         self._guards: dict[str, tuple[int, float, float]] = {}
         self._last_cmd: dict[str, tuple[str, float, float]] = {}
         self._expect: dict[str, tuple[str, float]] = {}  # eid -> (mode asked for, first asked at)
+        self.held_off_at: float | None = None  # set when the unit was switched off by hand; stays off until the user says otherwise
         self._seen: dict[str, str | None] = {}  # eid -> unit state at the last pass (spots a hand switch)
         # Active one-shot "cool to X" / "heat to X": kind, target, until (epoch s)
         self.override: dict | None = None
@@ -507,6 +508,7 @@ class ZoneController(_Base):
         if mode != self.mode:
             self.mode_changed_at = time.time()
         self.mode = mode
+        self.held_off_at = None  # picking a mode (even the same one) hands control back
         await self.async_evaluate()
 
     async def async_set_target(self, value: float) -> None:
@@ -528,6 +530,7 @@ class ZoneController(_Base):
         if kind not in (ACT_COOL, ACT_HEAT):
             raise ValueError("override kind must be 'cool' or 'heat'")
         cap = DEFAULT_OVERRIDE_MINUTES if not minutes else float(minutes)
+        self.held_off_at = None
         self.override = {"kind": kind, "target": float(round(target)), "until": time.time() + cap * 60}
         self._last_cmd.clear()
         await self.async_evaluate()
@@ -548,9 +551,11 @@ class ZoneController(_Base):
     def _manual_change(self, temp: float | None, target: float, level: int, now: float) -> None:
         """Spot an aircon unit switched on or off by hand (wall panel, app).
 
-        On by hand -> run it like a boost to the target in force, then stop.
-        Off by hand -> cancel any boost and start again from idle, so the unit
-        stays off until the room is a full deadband away from the target.
+        Off by hand -> always respected: the zone is held off until the user
+        picks a mode, starts a boost or switches the unit on again. Only the
+        tank guard overrides it.
+        On by hand -> ends a hold; with the follow option it then runs like a
+        boost to the target in force and stops.
         A change is "by hand" only when it goes against what the driver last
         asked that unit for; the driver's own commands never count.
         """
@@ -561,10 +566,12 @@ class ZoneController(_Base):
             before = self._seen.get(eid)
             self._seen[eid] = cur
             last = self._last_cmd.get(eid)
-            if not follow or before is None or cur == before or last is None:
+            if before is None or cur == before or last is None:
                 continue
             asked = last[0]
-            if before == "off" and asked == "off" and level < LEVEL_WARN and self.override is None:
+            if before == "off" and asked == "off" and cur in ("cool", "heat", "heat_cool", "auto"):
+                self.held_off_at = None
+            if before == "off" and asked == "off" and follow and level < LEVEL_WARN and self.override is None:
                 kind = cur if cur in (ACT_COOL, ACT_HEAT) else None
                 if cur in ("heat_cool", "auto") and temp is not None and temp != target:
                     kind = ACT_COOL if temp > target else ACT_HEAT
@@ -579,11 +586,12 @@ class ZoneController(_Base):
                 self._last_cmd.clear()
                 self.action = kind       # the unit is already running
                 self._started_at = now
-            elif cur == "off" and before in ("cool", "heat") and asked in ("cool", "heat"):
+            elif cur == "off" and before in ("cool", "heat") and asked in ("cool", "heat") and level < LEVEL_WARN:
                 self.override = None
                 self._last_cmd.clear()
-                self.action = ACT_IDLE   # forget "was running": restart only past the deadband
+                self.action = ACT_IDLE
                 self._stopped_at = now
+                self.held_off_at = now   # off by hand means off
 
     # ---- guard hooks ----
     async def async_set_guard(self, guard_id: str, level: int, warn_sp: float, crit_sp: float) -> None:
@@ -695,6 +703,9 @@ class ZoneController(_Base):
             self.action = ACT_COOL  # guard forces cooling regardless of mode/temp
             self.eff_mode = "cool"
             self.status = "guard_critical" if level == LEVEL_CRITICAL else "guard_warn"
+        elif self.held_off_at is not None:
+            self.action = ACT_IDLE
+            self.status = "held_off"
         elif self._override_active(temp):
             ov = self.override
             target = ov["target"]  # type: ignore[index]
@@ -753,6 +764,11 @@ class ZoneController(_Base):
                 self.deadband, self.hold, self.hold_left, source, self._mode_since(),
                 bool(self.override and self.override.get("manual")),
             )
+            if self.status == "held_off":
+                self.reason = (
+                    f"Switched off by hand at {self._clock(self.held_off_at)}. Staying off until you "
+                    "pick a mode, start a boost or switch the unit on again."
+                )
             if self.status == "sensor_lost" and self.blind_hold and self._last_good:
                 self.reason = (
                     f"No sensor reading. The last one was {self._last_good[0]:.1f}°, which did not call for "
@@ -766,9 +782,13 @@ class ZoneController(_Base):
             self.reason = None
 
     def _mode_since(self) -> str | None:
-        if self.mode_changed_at is None:
+        return self._clock(self.mode_changed_at)
+
+    @staticmethod
+    def _clock(ts: float | None) -> str | None:
+        if ts is None:
             return None
-        local = dt_util.as_local(dt_util.utc_from_timestamp(self.mode_changed_at))
+        local = dt_util.as_local(dt_util.utc_from_timestamp(ts))
         clock = local.strftime("%I:%M %p").lstrip("0").lower()
         if local.date() == dt_util.now().date():
             return clock

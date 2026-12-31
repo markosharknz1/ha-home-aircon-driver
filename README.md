@@ -108,14 +108,21 @@ thresholds* (0 turns it off). Pressing Off, changing mode, a boost and the tank 
 still stop the unit straight away; the rest before a restart applies to everything,
 including the tank guard.
 
+## Switching the unit off by hand
+
+Off means off. If the driver is running a unit and you switch that unit off yourself
+(its wall panel, its app, or its own card in Home Assistant), the zone stops and stays
+off: status *Off - switched off by hand*. It stays that way, across restarts, until you
+pick a mode on the driver card (tapping the mode already selected is enough), start a
+*Cool to / Heat to*, or switch the unit on again. Programs and seasons do not restart
+it. Only the tank guard overrides it.
+
 ## Switching the unit on by hand
 
 Off by default. Tick *If the unit is switched on by hand...* under ⚙ Configure ->
 *Sensors, outputs and thresholds* and a unit switched on at its wall panel or app is no
 longer switched straight back off: it runs like a boost to the zone's target (say 23°)
-and then stops. This works in any mode, including Off. Switch it off by hand and the
-driver leaves it off until the room is a full deadband from the target again (in Off
-mode it simply stays off). Only Cool and Heat are followed (and Auto, when the room
+and then stops. This works in any mode, including Off. Only Cool and Heat are followed (and Auto, when the room
 temperature is known); Dry and Fan-only are still switched off. The run is capped at
 3 hours, and the tank guard overrides it.
 

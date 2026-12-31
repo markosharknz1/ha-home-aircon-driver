@@ -39,11 +39,20 @@ class ZoneModeSelect(AirconEntity, SelectEntity, RestoreEntity):
                 self.ctrl.mode_changed_at = float(last.attributes.get("changed_ts"))
             except (TypeError, ValueError):
                 pass
+            try:
+                held = last.attributes.get("held_off_ts")
+                self.ctrl.held_off_at = None if held is None else float(held)
+            except (TypeError, ValueError):
+                pass
 
     @property
     def extra_state_attributes(self) -> dict:
-        ts = self.ctrl.mode_changed_at
-        return {} if ts is None else {"changed_ts": ts}
+        attrs = {}
+        if self.ctrl.mode_changed_at is not None:
+            attrs["changed_ts"] = self.ctrl.mode_changed_at
+        if self.ctrl.held_off_at is not None:
+            attrs["held_off_ts"] = self.ctrl.held_off_at  # survives a restart
+        return attrs
 
     async def async_select_option(self, option: str) -> None:
         await self.ctrl.async_set_mode(option)

@@ -51,6 +51,7 @@ const STATUS_TEXT = {
   lost_cool: "Sensors lost - unit cooling",
   lost_heat: "Sensors lost - unit heating",
   waiting: "Waiting",
+  held_off: "Off - switched off by hand",
 };
 const STATUS_KIND = {
   heating: "heat",
