@@ -114,6 +114,22 @@ function discover(hass, slugFilter) {
   return { zones: want ? zones.filter((z) => want.has(z.slug)) : zones, guards };
 }
 
+const MONTH_NAMES = ["", "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+// [12, 1, 2] -> "Dec–Feb"; months that are not one run are listed.
+function monthsLabel(ms) {
+  if (!Array.isArray(ms) || !ms.length) return "";
+  const set = new Set(ms);
+  if (set.size === 12) return "All year";
+  const starts = [...set].filter((m) => !set.has(m === 1 ? 12 : m - 1));
+  if (starts.length === 1) {
+    const s0 = starts[0];
+    let e = s0;
+    while (set.has(e === 12 ? 1 : e + 1)) e = e === 12 ? 1 : e + 1;
+    return s0 === e ? MONTH_NAMES[s0] : MONTH_NAMES[s0] + "–" + MONTH_NAMES[e];
+  }
+  return [...set].sort((a, b) => a - b).map((m) => MONTH_NAMES[m]).join(", ");
+}
+
 class HomeAirconCard extends HTMLElement {
   constructor() {
     super();
@@ -496,13 +512,32 @@ class HomeAirconCard extends HTMLElement {
       const sumE = "number." + z.slug + "_summer_target";
       const winE = "number." + z.slug + "_winter_target";
       if (this._state(sumE) && this._state(winE)) {
-        const row = (label, ent) => `<div class="panel"><span class="lbl">${label}</span>
+        const seasonsOn = (this._state("switch." + z.slug + "_seasons") || {}).state === "on";
+        const row = (label, ent, dfltMode) => {
+          const st = this._state(ent);
+          const t = num(st);
+          const a = (st && st.attributes) || {};
+          const m = a.mode || dfltMode;
+          // Same rule as the deadband note above, for this season's own target and mode.
+          const parts = [];
+          const when = monthsLabel(a.months);
+          if (when) parts.push(when);
+          if (m === "off") parts.push("Off: no heating or cooling");
+          else {
+            if (m === "cool" || m === "auto") parts.push(`Cool above ${fmt0(t + db)}°`);
+            if (m === "heat" || m === "auto") parts.push(`Heat below ${fmt0(t - db)}°`);
+            parts.push(`runs until ${fmt0(t)}°`);
+          }
+          if (!seasonsOn) parts.push("not in use (Seasons is off)");
+          return `<div class="panel"><span class="lbl">${label}</span>
           <button class="step" data-act="season_target" data-slug="${z.slug}" data-ent="${ent}" data-val="-1">−</button>
-          <b class="val">${fmt0(num(this._state(ent)))}°</b>
-          <button class="step" data-act="season_target" data-slug="${z.slug}" data-ent="${ent}" data-val="1">+</button></div>`;
-        panel += row("☀️ Summer target", sumE) + row("❄️ Winter target", winE);
+          <b class="val">${fmt0(t)}°</b>
+          <button class="step" data-act="season_target" data-slug="${z.slug}" data-ent="${ent}" data-val="1">+</button>
+          <span class="hint">${parts.join(" · ")}</span></div>`;
+        };
+        panel += row("☀️ Summer target", sumE, "cool") + row("❄️ Winter target", winE, "heat");
         const shoE = "number." + z.slug + "_shoulder_target";
-        if (this._state(shoE)) panel += row("🍂 Shoulder target", shoE);
+        if (this._state(shoE)) panel += row("🍂 Shoulder target", shoE, "auto");
       }
     }
 

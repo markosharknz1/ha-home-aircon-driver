@@ -8,9 +8,21 @@ from homeassistant.core import HomeAssistant
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 from homeassistant.helpers.restore_state import RestoreEntity
 
-from .const import DOMAIN
+from .const import (
+    CONF_SHOULDER_MODE,
+    CONF_SHOULDER_MONTHS,
+    CONF_SUMMER_MODE,
+    CONF_SUMMER_MONTHS,
+    CONF_WINTER_MODE,
+    CONF_WINTER_MONTHS,
+    DEFAULT_SHOULDER_MONTHS,
+    DEFAULT_SUMMER_MONTHS,
+    DEFAULT_WINTER_MONTHS,
+    DOMAIN,
+)
 from .controllers import ZoneController
 from .entity import AirconEntity
+from .logic import months_from_options
 
 
 async def async_setup_entry(
@@ -94,6 +106,15 @@ class SummerTargetNumber(_ZoneNumber):
     async def async_set_native_value(self, value: float) -> None:
         await self.ctrl.async_set_summer_target(value)
 
+    @property
+    def extra_state_attributes(self) -> dict:
+        # lets the card say what this target means (mode + months of the season)
+        cfg = self.ctrl.cfg
+        return {
+            "mode": cfg.get(CONF_SUMMER_MODE) or "cool",
+            "months": months_from_options(cfg.get(CONF_SUMMER_MONTHS, DEFAULT_SUMMER_MONTHS)),
+        }
+
 
 class WinterTargetNumber(_ZoneNumber):
     _attr_native_min_value = 10
@@ -111,6 +132,15 @@ class WinterTargetNumber(_ZoneNumber):
     async def async_set_native_value(self, value: float) -> None:
         await self.ctrl.async_set_winter_target(value)
 
+    @property
+    def extra_state_attributes(self) -> dict:
+        # lets the card say what this target means (mode + months of the season)
+        cfg = self.ctrl.cfg
+        return {
+            "mode": cfg.get(CONF_WINTER_MODE) or "heat",
+            "months": months_from_options(cfg.get(CONF_WINTER_MONTHS, DEFAULT_WINTER_MONTHS)),
+        }
+
 
 class ShoulderTargetNumber(_ZoneNumber):
     _attr_native_min_value = 10
@@ -127,3 +157,12 @@ class ShoulderTargetNumber(_ZoneNumber):
 
     async def async_set_native_value(self, value: float) -> None:
         await self.ctrl.async_set_shoulder_target(value)
+
+    @property
+    def extra_state_attributes(self) -> dict:
+        # lets the card say what this target means (mode + months of the season)
+        cfg = self.ctrl.cfg
+        return {
+            "mode": cfg.get(CONF_SHOULDER_MODE) or "auto",
+            "months": months_from_options(cfg.get(CONF_SHOULDER_MONTHS, DEFAULT_SHOULDER_MONTHS)),
+        }
