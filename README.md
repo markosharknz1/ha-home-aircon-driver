@@ -15,6 +15,7 @@ config-flow entity pickers, one config entry per thing, rewire later via Options
 - Pick one or more temperature sensors (e.g. Zigbee). They are averaged; stale or
   unavailable ones are ignored.
 - Pick outputs: climate units, heater switches, cooler/fan switches.
+- A sensor counts as alive while anything on its device is updating (humidity, battery, signal). Home Assistant does not refresh a temperature that has not changed, so a steady room is not mistaken for a dead sensor.
 - The unit's own reading is only a fallback if every sensor goes quiet, corrected by the gap the driver measured between the unit and your sensors while both worked (a unit that reads 3 degrees cold is read 3 degrees up), and only while that gap is within 4 degrees; a ducted return sensor can read the hot roof space, so otherwise the zone reports *Sensors lost* instead of a wrong temperature.
 - Offset correction: if the unit reads 2° cold versus your sensor, the setpoint
   sent to it is shifted so the *room* reaches the target.

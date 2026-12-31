@@ -1001,3 +1001,39 @@ def test_quiet_sensor_that_was_calling_for_cooling_keeps_cooling():
     h2 = make_hass()
     z2 = _quiet_zone(h2, 19.0, mode="auto", target=23.0, deadband=3.0)
     assert z2.status == "lost_heat"                      # auto: 19 <= 20 calls for heat
+
+
+# ---- a steady reading is not a dead sensor ----
+def _one_device(monkeypatch):
+    from custom_components.home_aircon_driver import controllers
+    monkeypatch.setattr(
+        controllers, "device_siblings",
+        lambda hass, eid: ["sensor.room_humidity", "sensor.room_battery"] if eid == "sensor.room" else [],
+    )
+
+
+def test_steady_temperature_is_alive_while_the_device_still_reports(monkeypatch):
+    _one_device(monkeypatch)
+    h = make_hass()
+    h.states.set("sensor.room", 23.3, age_s=3 * 3600)        # temperature flat for 3 hours
+    h.states.set("sensor.room_humidity", 46.2, age_s=120)    # humidity moved 2 minutes ago
+    h.states.set("climate.ac", "off", dict(AC))
+    z = zone(h)
+    z.mode, z.target = "cool", 25.0
+    run(z.async_evaluate())
+    assert z.temp_source == "sensors" and z.temperature == 23.3
+    assert z.problems == [] and z.status == "idle"
+
+
+def test_whole_device_silent_is_still_a_dropout(monkeypatch):
+    _one_device(monkeypatch)
+    h = make_hass()
+    h.states.set("sensor.room", 23.3, age_s=3 * 3600)
+    h.states.set("sensor.room_humidity", 46.2, age_s=3 * 3600)
+    h.states.set("sensor.room_battery", "unavailable")       # an unavailable sibling proves nothing
+    h.states.set("climate.ac", "off", dict(AC))
+    z = zone(h)
+    z.mode = "cool"
+    run(z.async_evaluate())
+    assert z.temp_source != "sensors"
+    assert [p["kind"] for p in z.problems if p["entity"] == "sensor.room"] == ["silent"]

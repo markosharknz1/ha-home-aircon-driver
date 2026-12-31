@@ -111,6 +111,42 @@ def cfg_of(entry: ConfigEntry) -> dict:
     return {**entry.data, **entry.options}
 
 
+def device_siblings(hass: HomeAssistant, entity_id: str) -> list[str]:
+    """Other entities on the same device (a Zigbee sensor's humidity, battery...)."""
+    try:
+        from homeassistant.helpers import entity_registry as er
+
+        reg = er.async_get(hass)
+        ent = reg.async_get(entity_id)
+        if ent is None or not ent.device_id:
+            return []
+        return [e.entity_id for e in er.async_entries_for_device(reg, ent.device_id) if e.entity_id != entity_id]
+    except Exception:  # noqa: BLE001 - no registry (tests) or an odd entry: just use the entity itself
+        return []
+
+
+def last_heard(hass: HomeAssistant, entity_id: str) -> float | None:
+    """When the sensor's DEVICE was last heard from (epoch seconds).
+
+    Home Assistant does not refresh an entity whose value has not changed (ZHA
+    in particular), so a steady room makes the temperature entity look silent
+    while the device is checking in fine. Any other entity on the same device
+    updating (humidity, battery, signal) proves the device is alive.
+    """
+    st = hass.states.get(entity_id)
+    if st is None:
+        return None
+    best = (getattr(st, "last_reported", None) or st.last_updated).timestamp()
+    if st.state in ("unavailable", "unknown"):
+        return best
+    for other in device_siblings(hass, entity_id):
+        o = hass.states.get(other)
+        if o is None or o.state in ("unavailable", "unknown"):
+            continue
+        best = max(best, (getattr(o, "last_reported", None) or o.last_updated).timestamp())
+    return best
+
+
 def read_sensors(
     hass: HomeAssistant,
     entity_ids: list[str],
@@ -128,10 +164,7 @@ def read_sensors(
             val: float | None = float(st.state)
         except (TypeError, ValueError):
             val = None
-        # last_reported moves on every report, even an unchanged value;
-        # last_updated does not (a steady room would look "stale").
-        seen = getattr(st, "last_reported", None) or st.last_updated
-        out.append((val, seen.timestamp(), limit))
+        out.append((val, last_heard(hass, eid) or 0.0, limit))
     return out
 
 
@@ -194,10 +227,7 @@ class _Base:
         limits = self._limits_s(ids, default_min)
         for eid in ids:
             st = self.hass.states.get(eid)
-            seen = None
-            if st is not None:
-                ls = getattr(st, "last_reported", None) or st.last_updated
-                seen = ls.timestamp()
+            seen = last_heard(self.hass, eid)
             kind = classify_input(None if st is None else st.state, seen, now, limits[eid])
             if kind:
                 out.append({"entity": eid, "name": self._friendly(eid), "role": "sensor", "kind": kind,
